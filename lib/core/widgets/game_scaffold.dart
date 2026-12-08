@@ -40,7 +40,7 @@ class GameScaffold extends StatelessWidget {
                 children: [
                   _CircleActionButton(
                     icon: Icons.arrow_back_rounded,
-                    tooltip: 'Back to Arcade',
+                    tooltip: 'Tilbage til SpilleKassen',
                     background: btnBg,
                     foreground: fg,
                     onTap: () {
@@ -67,7 +67,7 @@ class GameScaffold extends StatelessWidget {
                     const SizedBox(width: 8),
                     _CircleActionButton(
                       icon: Icons.refresh_rounded,
-                      tooltip: 'Restart',
+                      tooltip: 'Start forfra',
                       background: accentColor,
                       foreground: Colors.white,
                       onTap: () {
@@ -84,7 +84,7 @@ class GameScaffold extends StatelessWidget {
                         icon: muted
                             ? Icons.volume_off_rounded
                             : Icons.volume_up_rounded,
-                        tooltip: muted ? 'Unmute Sound' : 'Mute Sound',
+                        tooltip: muted ? 'Slå lyd til' : 'Slå lyd fra',
                         background: btnBg,
                         foreground: fg,
                         onTap: SoundEngine.instance.toggleMute,

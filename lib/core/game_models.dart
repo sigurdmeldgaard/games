@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 enum GameCategory {
-  all('All Games', Icons.apps_rounded, Color(0xFFFF6B6B)),
-  arcade('Arcade', Icons.sports_esports_rounded, Color(0xFFEF476F)),
-  puzzle('Puzzles', Icons.extension_rounded, Color(0xFF118AB2)),
-  learning('Learning', Icons.rocket_launch_rounded, Color(0xFF8338EC)),
-  creative('Creative', Icons.palette_rounded, Color(0xFF06D6A0));
+  all('Alle spil', Icons.apps_rounded, Color(0xFFFF6B6B)),
+  arcade('Arkade', Icons.sports_esports_rounded, Color(0xFFEF476F)),
+  puzzle('Hjernegymnastik', Icons.extension_rounded, Color(0xFF118AB2)),
+  learning('Læring', Icons.rocket_launch_rounded, Color(0xFF8338EC)),
+  creative('Kreativ', Icons.palette_rounded, Color(0xFF06D6A0));
 
   const GameCategory(this.label, this.icon, this.color);
 
@@ -15,9 +15,9 @@ enum GameCategory {
 }
 
 enum Difficulty {
-  easy('Easy', '6+'),
-  normal('Normal', '8+'),
-  hard('Hard', '10+');
+  easy('Let', '6+'),
+  normal('Mellem', '8+'),
+  hard('Svær', '10+');
 
   const Difficulty(this.label, this.ageTag);
 

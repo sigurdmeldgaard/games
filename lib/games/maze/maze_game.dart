@@ -252,7 +252,7 @@ class _MazeGameState extends State<MazeGame> {
       autofocus: true,
       onKeyEvent: _handleKey,
       child: GameScaffold(
-        title: 'Maze Explorer',
+        title: 'Labyrint',
         accentColor: const Color(0xFF0096C7),
         darkBackground: _flashlightMode,
         onRestart: _generateMaze,
@@ -311,7 +311,7 @@ class _MazeGameState extends State<MazeGame> {
                               : AppTheme.ink,
                         ),
                         label: Text(
-                          'Torch',
+                          'Lommelygte',
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 13,
@@ -335,7 +335,7 @@ class _MazeGameState extends State<MazeGame> {
                           color: AppTheme.sunny,
                         ),
                         label: Text(
-                          'Hint',
+                          'Hjælp',
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 13,
@@ -408,7 +408,7 @@ class _MazeGameState extends State<MazeGame> {
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 const Text(
-                                                  '🏆 Treasure Found!',
+                                                  '🏆 Skatten er fundet!',
                                                   style: TextStyle(
                                                     color: Colors.white,
                                                     fontSize: 28,
@@ -417,7 +417,7 @@ class _MazeGameState extends State<MazeGame> {
                                                 ),
                                                 const SizedBox(height: 6),
                                                 Text(
-                                                  'Completed in $_steps steps',
+                                                  'Klaret på $_steps skridt',
                                                   style: const TextStyle(
                                                     color: Color(0xFFFFD166),
                                                     fontSize: 17,
@@ -436,7 +436,7 @@ class _MazeGameState extends State<MazeGame> {
                                                   icon: const Icon(
                                                       Icons.auto_awesome_rounded),
                                                   label:
-                                                      const Text('Next Maze'),
+                                                      const Text('Næste labyrint'),
                                                 ),
                                               ],
                                             ),

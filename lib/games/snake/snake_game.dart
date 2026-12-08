@@ -294,7 +294,7 @@ class _SnakeGameState extends State<SnakeGame>
       autofocus: true,
       onKeyEvent: _handleKey,
       child: GameScaffold(
-        title: 'Snack Snake',
+        title: 'Slange-spil',
         accentColor: const Color(0xFF06D6A0),
         onRestart: _resetGame,
         trailing: [
@@ -331,7 +331,7 @@ class _SnakeGameState extends State<SnakeGame>
                         },
                       ),
                       Text(
-                        _wrapWalls ? 'Wrap Walls: ON' : 'Classic Walls',
+                        _wrapWalls ? 'Bløde vægge: TIL' : 'Faste vægge',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
@@ -413,7 +413,7 @@ class _SnakeGameState extends State<SnakeGame>
                                               BorderRadius.circular(20),
                                         ),
                                         child: const Text(
-                                          'Swipe, Tap Arrows, or Press a Key!',
+                                          'Stryg, tryk på pilene eller brug tastaturet!',
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             color: Colors.white,
@@ -432,7 +432,7 @@ class _SnakeGameState extends State<SnakeGame>
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             const Text(
-                                              'Yum! Good Run!',
+                                              'Mums! Flot tur!',
                                               style: TextStyle(
                                                 color: Colors.white,
                                                 fontSize: 30,
@@ -441,7 +441,7 @@ class _SnakeGameState extends State<SnakeGame>
                                             ),
                                             const SizedBox(height: 8),
                                             Text(
-                                              'Score: $_score  •  Best: $_bestScore',
+                                              'Point: $_score  •  Rekord: $_bestScore',
                                               style: const TextStyle(
                                                 color: Color(0xFFFFD166),
                                                 fontSize: 18,
@@ -458,7 +458,7 @@ class _SnakeGameState extends State<SnakeGame>
                                               ),
                                               icon: const Icon(
                                                   Icons.replay_rounded),
-                                              label: const Text('Play Again'),
+                                              label: const Text('Spil igen'),
                                             ),
                                           ],
                                         ),

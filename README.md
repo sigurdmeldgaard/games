@@ -1,40 +1,25 @@
-# PlayBox Arcade
+# SpilleKassen
 
-An ad-free, 100% offline-capable Flutter Web **Progressive Web App (PWA)** packed with mini-games tailored for kids (ages 6–10+).
+En reklamefri, 100% offline-kompatibel Flutter Web **PWA** med 8 sjove minispil på dansk til børn (6–10+ år).
 
-## Included Games
+**Spil online eller installér som app:** https://sigurdmeldgaard.github.io/games/
 
-| Category | Games | Highlights |
+## Spil i SpilleKassen
+
+| Kategori | Spil | Højdepunkter |
 |---|---|---|
-| **Arcade** | **Brick Breaker**, **Snack Snake** | Touch drag/swipe, on-screen D-pad, keyboard/mouse controls, Easy/Normal/Hard modes (wrap-around walls on Easy Snake, multi-ball & wide paddle power-ups) |
-| **Puzzles** | **Memory Match**, **Maze Explorer** | 3D card flip with 4 themes (Animals, Space, Dinos, Yummy), procedural mazes (9×9 to 19×19), Torchlight mode, and smart hints |
-| **Learning** | **Math Rockets**, **Word Scramble** | Starter (6+, visual dots) → Explorer (8+) → Master (10+, multiplication, division & missing numbers); 3-to-9-letter themed word puzzles |
-| **Creative** | **Doodle Studio**, **Rainbow Music** | Brushes, rainbow pen, neon glow on night canvas, sticker stamps, coloring-page stencils, PNG save; 8-bar xylophone/synth with guided songs & Melody Echo (Simon Says) |
+| **Arkade** | **Klods-knuser**, **Slange-spil** | Touch, D-pad, mus og tastatur, Let/Mellem/Svær (bløde vægge på Let i Slange-spil, bonusser og ekstra bolde i Klods-knuser) |
+| **Hjernegymnastik** | **Vendespil**, **Labyrint** | 3D-kortvending med 4 temaer (Dyr, Rummet, Dinoer, Lækkerier), tilfældigt genererede labyrinter (9×9 til 19×19), lommelygte-tilstand og hjælp |
+| **Læring** | **Matematik-raket**, **Ord-rod** | Begynder (6+, prikhjælp) → Udforsker (8+) → Mester (10+, gange/division og manglende tal); danske ord med æ, ø og å i 3 sværhedsgrader |
+| **Kreativ** | **Tegnestue**, **Regnbue-musik** | Pensel, regnbue, neon på natpapir, stempler, malebogssider og gem billede; 8-toners xylofon/synth med guidede sange (*Lille Stjerne*, *Mester Jakob*, *Glædens Ode*) og Melodi-ekko |
 
-## Features
-
-- **Zero ads, zero trackers, zero external CDN requests** when built with `--no-web-resources-cdn`.
-- **Offline PWA**: Custom `web/sw.js` service worker + `web/manifest.json` + custom icons for Android Chrome ("Install app" / "Add to Home Screen") and Chromebooks.
-- **Zero-asset Web Audio**: Procedural Web Audio synthesizer for game sounds and musical instruments with a global mute toggle.
-- **Local persistence**: High scores and stars saved locally in browser `localStorage`.
-
-## Build & Run
+## Byg og kør lokalt
 
 ```bash
-# Run tests & static analysis
 flutter analyze
 flutter test
-
-# Local development server
 flutter run -d chrome
 
-# Production offline PWA build (bundles CanvasKit locally)
-flutter build web --release --no-wasm-dry-run --web-content-hash --no-web-resources-cdn
+# Produktion (offline PWA til GitHub Pages)
+flutter build web --release --no-wasm-dry-run --web-content-hash --no-web-resources-cdn --base-href "/games/"
 ```
-
-Serve `build/web/` from any static HTTPS host (or `localhost`), open it in Chrome on an Android tablet/phone or Chromebook, and choose **Install app** to add **PlayBox** to the home screen.
-
-## Adding a New Mini-Game
-
-1. Create a folder under `lib/games/<your_game>/` using `GameScaffold` for consistent navigation, sound toggle, and styling.
-2. Add one `GameDefinition` entry to `lib/games/game_registry.dart`.

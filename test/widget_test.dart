@@ -6,7 +6,7 @@ import 'package:playbox/games/game_registry.dart';
 import 'package:playbox/main.dart';
 
 void main() {
-  testWidgets('Home screen lists all 8 games and filters by category', (
+  testWidgets('Home screen lists all 8 Danish games and filters by category', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1024, 900));
@@ -15,22 +15,22 @@ void main() {
     await tester.pumpWidget(const PlayBoxApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('PlayBox Arcade'), findsOneWidget);
+    expect(find.text('SpilleKassen'), findsOneWidget);
     for (final game in GameRegistry.games) {
       expect(find.text(game.title), findsOneWidget);
     }
 
-    // Filter to Puzzles
-    await tester.tap(find.text('Puzzles'));
+    // Filter to Hjernegymnastik
+    await tester.tap(find.text('Hjernegymnastik'));
     await tester.pumpAndSettle();
-    expect(find.text('Memory Match'), findsOneWidget);
-    expect(find.text('Maze Explorer'), findsOneWidget);
-    expect(find.text('Brick Breaker'), findsNothing);
+    expect(find.text('Vendespil'), findsOneWidget);
+    expect(find.text('Labyrint'), findsOneWidget);
+    expect(find.text('Klods-knuser'), findsNothing);
 
-    // Filter back to All Games
-    await tester.tap(find.text('All Games'));
+    // Filter back to Alle spil
+    await tester.tap(find.text('Alle spil'));
     await tester.pumpAndSettle();
-    expect(find.text('Brick Breaker'), findsOneWidget);
+    expect(find.text('Klods-knuser'), findsOneWidget);
   });
 
   testWidgets('Every mini-game launches cleanly on phone and tablet sizes', (

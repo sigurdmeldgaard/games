@@ -487,7 +487,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
       autofocus: true,
       onKeyEvent: _handleKey,
       child: GameScaffold(
-        title: 'Brick Breaker',
+        title: 'Klods-knuser',
         accentColor: const Color(0xFFEF476F),
         darkBackground: true,
         onRestart: _startNewGame,
@@ -528,7 +528,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                         },
                       ),
                       Text(
-                        'Level $_level  •  Best $_bestScore',
+                        'Bane $_level  •  Rekord $_bestScore',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.78),
                           fontWeight: FontWeight.w700,
@@ -606,7 +606,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                                               ),
                                             ),
                                             child: const Text(
-                                              'Tap or Press Space to Launch!',
+                                              'Tryk eller brug mellemrum for at skyde!',
                                               style: TextStyle(
                                                 color: Colors.white,
                                                 fontWeight: FontWeight.w800,
@@ -624,7 +624,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 const Text(
-                                                  'Great Try!',
+                                                  'Godt forsøgt!',
                                                   style: TextStyle(
                                                     color: Colors.white,
                                                     fontSize: 32,
@@ -633,7 +633,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                                                 ),
                                                 const SizedBox(height: 8),
                                                 Text(
-                                                  'Score: $_score  •  Best: $_bestScore',
+                                                  'Point: $_score  •  Rekord: $_bestScore',
                                                   style: const TextStyle(
                                                     color: Color(0xFFFFD166),
                                                     fontSize: 18,
@@ -650,7 +650,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                                                   ),
                                                   icon: const Icon(
                                                       Icons.replay_rounded),
-                                                  label: const Text('Play Again'),
+                                                  label: const Text('Spil igen'),
                                                 ),
                                               ],
                                             ),
@@ -769,7 +769,7 @@ class _BrickBreakerPainter extends CustomPainter {
     for (final pu in powerUps) {
       final center = Offset(pu.x * size.width, pu.y * size.height);
       final (color, label) = switch (pu.type) {
-        _PowerUpType.wide => (const Color(0xFF06D6A0), 'W'),
+        _PowerUpType.wide => (const Color(0xFF06D6A0), 'B'),
         _PowerUpType.multiBall => (const Color(0xFFFFD166), '×3'),
         _PowerUpType.extraLife => (const Color(0xFFFF595E), '+1'),
       };

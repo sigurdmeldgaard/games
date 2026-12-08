@@ -1,4 +1,4 @@
-const CACHE_NAME = 'playbox-cache-v1';
+const CACHE_NAME = 'spillekassen-cache-v2';
 
 const CORE_ASSETS = [
   './',

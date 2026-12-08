@@ -37,70 +37,70 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
 
   static const Map<Difficulty, List<_WordEntry>> _banks = {
     Difficulty.easy: [
-      _WordEntry('CAT', '🐱', 'Says meow'),
-      _WordEntry('DOG', '🐶', 'Loves to wag its tail'),
-      _WordEntry('SUN', '☀️', 'Shines bright in the sky'),
-      _WordEntry('BEE', '🐝', 'Makes yummy honey'),
-      _WordEntry('FOX', '🦊', 'Clever orange forest animal'),
-      _WordEntry('OWL', '🦉', 'Hoots at night'),
-      _WordEntry('FISH', '🐟', 'Swims underwater'),
-      _WordEntry('FROG', '🐸', 'Hops and says ribbit'),
-      _WordEntry('STAR', '⭐', 'Twinkles at night'),
-      _WordEntry('CAKE', '🎂', 'Birthday treat'),
-      _WordEntry('DUCK', '🦆', 'Quacks in the pond'),
-      _WordEntry('MOON', '🌙', 'Glows in the night sky'),
-      _WordEntry('LION', '🦁', 'King of the jungle'),
-      _WordEntry('BEAR', '🐻', 'Big furry forest friend'),
-      _WordEntry('TREE', '🌳', 'Has branches and leaves'),
-      _WordEntry('BOAT', '⛵', 'Floats on water'),
-      _WordEntry('BIRD', '🐦', 'Flies with wings'),
-      _WordEntry('KING', '👑', 'Wears a golden crown'),
-      _WordEntry('SNOW', '❄️', 'Cold white winter flakes'),
-      _WordEntry('DRUM', '🥁', 'Beat it to make music'),
+      _WordEntry('KAT', '🐱', 'Siger miav'),
+      _WordEntry('HUND', '🐶', 'Logrer med halen'),
+      _WordEntry('SOL', '☀️', 'Lyser varmt på himlen'),
+      _WordEntry('UGLE', '🦉', 'Tuder om natten'),
+      _WordEntry('RÆV', '🦊', 'Klogt orange skovdyr'),
+      _WordEntry('FISK', '🐟', 'Svømmer under vandet'),
+      _WordEntry('FRØ', '🐸', 'Hopper og siger kvæk'),
+      _WordEntry('KAGE', '🎂', 'Lækker fødselsdagssnack'),
+      _WordEntry('AND', '🦆', 'Rapper nede ved søen'),
+      _WordEntry('MÅNE', '🌙', 'Lyser på nattehimlen'),
+      _WordEntry('LØVE', '🦁', 'Dyrenes konge'),
+      _WordEntry('TRÆ', '🌳', 'Har grene og blade'),
+      _WordEntry('BÅD', '⛵', 'Sejler på vandet'),
+      _WordEntry('FUGL', '🐦', 'Flyver med vinger'),
+      _WordEntry('SNE', '❄️', 'Kold og hvid om vinteren'),
+      _WordEntry('BIL', '🚗', 'Kører på fire hjul'),
+      _WordEntry('HEST', '🐴', 'Elsker at galoppere'),
+      _WordEntry('GRIS', '🐷', 'Har krølle på halen'),
+      _WordEntry('ULV', '🐺', 'Hyler mod månen'),
+      _WordEntry('MUS', '🐭', 'Lille dyr der elsker ost'),
     ],
     Difficulty.normal: [
-      _WordEntry('ROCKET', '🚀', 'Blasts off into space'),
-      _WordEntry('PLANET', '🪐', 'Orbits around a star'),
-      _WordEntry('DRAGON', '🐉', 'Fire-breathing legend'),
-      _WordEntry('TIGER', '🐯', 'Striped big cat'),
-      _WordEntry('WHALE', '🐋', 'Giant ocean swimmer'),
-      _WordEntry('APPLE', '🍎', 'Crunchy red fruit'),
-      _WordEntry('PIZZA', '🍕', 'Cheesy triangle slice'),
-      _WordEntry('GUITAR', '🎸', 'Instrument with strings'),
-      _WordEntry('CASTLE', '🏰', 'Home for knights and royalty'),
-      _WordEntry('TURTLE', '🐢', 'Carries its house on its back'),
-      _WordEntry('MONKEY', '🐵', 'Loves swinging and bananas'),
-      _WordEntry('BANANA', '🍌', 'Yellow curved fruit'),
-      _WordEntry('ISLAND', '🏝️', 'Land surrounded by ocean'),
-      _WordEntry('PARROT', '🦜', 'Colorful talking bird'),
-      _WordEntry('PANDA', '🐼', 'Black and white bamboo eater'),
-      _WordEntry('MUFFIN', '🧁', 'Small baked treat'),
-      _WordEntry('ROBOT', '🤖', 'Beep-boop metal helper'),
-      _WordEntry('FLOWER', '🌻', 'Blooms in the garden'),
-      _WordEntry('FOREST', '🌲', 'Full of tall trees'),
-      _WordEntry('MAGNET', '🧲', 'Pulls metal toward it'),
+      _WordEntry('RAKET', '🚀', 'Flyver ud i rummet'),
+      _WordEntry('PLANET', '🪐', 'Kredser rundt om en stjerne'),
+      _WordEntry('DRAGE', '🐉', 'Spytter ild i eventyr'),
+      _WordEntry('TIGER', '🐯', 'Stribet stort kattedyr'),
+      _WordEntry('BANAN', '🍌', 'Gul og buet frugt'),
+      _WordEntry('PIZZA', '🍕', 'Sprød bund med ost og tomat'),
+      _WordEntry('GUITAR', '🎸', 'Instrument med strenge'),
+      _WordEntry('RIDDER', '🛡️', 'Kæmper i rustning på et slot'),
+      _WordEntry('PANDA', '🐼', 'Sort og hvid bambus-bjørn'),
+      _WordEntry('ROBOT', '🤖', 'Bip-bop metalhjælper'),
+      _WordEntry('BLOMST', '🌻', 'Vokser og dufter i haven'),
+      _WordEntry('MAGNET', '🧲', 'Tiltrækker jern og stål'),
+      _WordEntry('TROMME', '🥁', 'Slå på den for at lave rytme'),
+      _WordEntry('KONGE', '👑', 'Bærer en guldkrone'),
+      _WordEntry('VULKAN', '🌋', 'Bjerg hvor der kommer lava ud'),
+      _WordEntry('BJØRN', '🐻', 'Stort lodden skovdyr'),
+      _WordEntry('MUFFIN', '🧁', 'Lille bagt kage i form'),
+      _WordEntry('SKOLE', '🏫', 'Her lærer man nye ting'),
+      _WordEntry('CYKEL', '🚲', 'Har to hjul og pedaler'),
+      _WordEntry('KAMEL', '🐪', 'Ørkendyr med pukler'),
     ],
     Difficulty.hard: [
-      _WordEntry('DINOSAUR', '🦖', 'Prehistoric giant reptile'),
-      _WordEntry('BUTTERFLY', '🦋', 'Starts life as a caterpillar'),
-      _WordEntry('VOLCANO', '🌋', 'Mountain that erupts lava'),
-      _WordEntry('TELESCOPE', '🔭', 'Looks closely at distant stars'),
-      _WordEntry('RAINBOW', '🌈', 'Colorful arc after rain'),
-      _WordEntry('PENGUIN', '🐧', 'Tuxedo bird that loves ice'),
-      _WordEntry('OCTOPUS', '🐙', 'Sea creature with eight arms'),
-      _WordEntry('PINEAPPLE', '🍍', 'Spiky sweet tropical fruit'),
-      _WordEntry('COMPASS', '🧭', 'Always points north'),
-      _WordEntry('ASTRONAUT', '👩‍🚀', 'Space explorer'),
-      _WordEntry('TREASURE', '💎', 'Hidden pirate chest loot'),
-      _WordEntry('LIGHTNING', '⚡', 'Electric flash in a storm'),
-      _WordEntry('MOUNTAIN', '🏔️', 'Tall snowy peak'),
-      _WordEntry('ELEPHANT', '🐘', 'Gentle giant with a trunk'),
-      _WordEntry('KANGAROO', '🦘', 'Bouncy marsupial with a pouch'),
-      _WordEntry('MUSHROOM', '🍄', 'Umbrella-shaped forest fungus'),
-      _WordEntry('CHOCOLATE', '🍫', 'Sweet cocoa treat'),
-      _WordEntry('WATERFALL', '🌊', 'River tumbling over a cliff'),
-      _WordEntry('FLAMINGO', '🦩', 'Tall pink bird on one leg'),
-      _WordEntry('SKELETON', '🦴', 'All the bones inside you'),
+      _WordEntry('DINOSAUR', '🦖', 'Forhistorisk kæmpeøgle'),
+      _WordEntry('SOMMERFUGL', '🦋', 'Begynder livet som larve'),
+      _WordEntry('KIKKERT', '🔭', 'Gør ting langt væk tættere på'),
+      _WordEntry('REGNBUE', '🌈', 'Farverig bue efter regnvejr'),
+      _WordEntry('PINGVIN', '🐧', 'Sort-hvid fugl der elsker is'),
+      _WordEntry('SKILDPADDE', '🐢', 'Bærer sit hus på ryggen'),
+      _WordEntry('JORDBÆR', '🍓', 'Sødt rødt sommerbær'),
+      _WordEntry('ASTRONAUT', '👩‍🚀', 'Rejser ud i verdensrummet'),
+      _WordEntry('ELEFANT', '🐘', 'Stort landdyr med lang snabel'),
+      _WordEntry('KÆNGURU', '🦘', 'Hopper rundt med en pung på maven'),
+      _WordEntry('CHOKOLADE', '🍫', 'Sød brun lækkerbisken'),
+      _WordEntry('VANDFALD', '🌊', 'Flod der falder ned ad en klippe'),
+      _WordEntry('FLAMINGO', '🦩', 'Høj lyserød fugl på ét ben'),
+      _WordEntry('STJERNE', '⭐', 'Lyser og blinker i rummet'),
+      _WordEntry('PAPEGØJE', '🦜', 'Farverig fugl der kan tale'),
+      _WordEntry('TORDENVEJR', '⚡', 'Når det lyner og buldrer'),
+      _WordEntry('EVENTYR', '📖', 'Magisk historie med helte'),
+      _WordEntry('SKATTEJAGT', '💎', 'Når man leder efter skjult guld'),
+      _WordEntry('KROKODILLE', '🐊', 'Grønt rovdyr med store tænder'),
+      _WordEntry('ISBJØRN', '🐻‍❄️', 'Hvid kæmpebjørn på Nordpolen'),
     ],
   };
 
@@ -154,7 +154,6 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
       for (var i = 0; i < chars.length; i++) _LetterTile(i, chars[i]),
     ];
 
-    // Ensure shuffled order differs from solution
     for (var attempt = 0; attempt < 8; attempt++) {
       tiles.shuffle(_rng);
       if (tiles.map((t) => t.char).join() != _current.word) break;
@@ -191,7 +190,6 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
 
   void _useHint() {
     if (_solvedWord) return;
-    // Fix first incorrect or missing slot
     var targetSlot = 0;
     while (targetSlot < _placed.length &&
         _placed[targetSlot].char == _current.word[targetSlot]) {
@@ -199,7 +197,6 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
     }
     if (targetSlot >= _current.word.length) return;
 
-    // Return any mismatched tiles from targetSlot onward
     while (_placed.length > targetSlot) {
       _pool.add(_placed.removeLast());
     }
@@ -266,7 +263,7 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
       autofocus: true,
       onKeyEvent: _handleKey,
       child: GameScaffold(
-        title: 'Word Scramble',
+        title: 'Ord-rod',
         accentColor: const Color(0xFFFF9F1C),
         onRestart: () => _startDifficulty(_difficulty),
         trailing: [
@@ -295,9 +292,9 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                         selected: _difficulty,
                         accentColor: const Color(0xFFFF9F1C),
                         labels: const {
-                          Difficulty.easy: '3–4 Letters (6+)',
-                          Difficulty.normal: '5–6 Letters (8+)',
-                          Difficulty.hard: '7–9 Letters (10+)',
+                          Difficulty.easy: '3–4 bogstaver (6+)',
+                          Difficulty.normal: '5–6 bogstaver (8+)',
+                          Difficulty.hard: '7–10 bogstaver (10+)',
                         },
                         onChanged: _startDifficulty,
                       ),
@@ -335,10 +332,9 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                 ),
                               ),
                               const SizedBox(height: 22),
-                              // Answer slots
                               Wrap(
                                 alignment: WrapAlignment.center,
-                                spacing: 8,
+                                spacing: 7,
                                 runSpacing: 8,
                                 children: List.generate(len, (i) {
                                   final hasTile = i < _placed.length;
@@ -360,8 +356,8 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                     onTap: hasTile ? () => _returnTile(i) : null,
                                     child: AnimatedContainer(
                                       duration: const Duration(milliseconds: 160),
-                                      width: len > 7 ? 42 : 50,
-                                      height: len > 7 ? 48 : 56,
+                                      width: len > 7 ? 38 : 50,
+                                      height: len > 7 ? 46 : 56,
                                       decoration: BoxDecoration(
                                         color: fillColor,
                                         borderRadius: BorderRadius.circular(14),
@@ -374,7 +370,7 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                         child: Text(
                                           tile?.char ?? '',
                                           style: TextStyle(
-                                            fontSize: len > 7 ? 22 : 26,
+                                            fontSize: len > 7 ? 20 : 26,
                                             fontWeight: FontWeight.w900,
                                             color: AppTheme.ink,
                                           ),
@@ -389,7 +385,7 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                 height: 24,
                                 child: _solvedWord
                                     ? const Text(
-                                        'Awesome Spelling! ✨',
+                                        'Flot stavet! ✨',
                                         style: TextStyle(
                                           color: Color(0xFF059669),
                                           fontWeight: FontWeight.w900,
@@ -398,7 +394,7 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                       )
                                     : _wrongFlash
                                         ? const Text(
-                                            'Almost! Tap a letter to swap it.',
+                                            'Næsten! Tryk på et bogstav for at flytte det.',
                                             style: TextStyle(
                                               color: Color(0xFFEF476F),
                                               fontWeight: FontWeight.w800,
@@ -408,11 +404,10 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                         : const SizedBox.shrink(),
                               ),
                               const SizedBox(height: 18),
-                              // Scrambled letter tiles
                               Wrap(
                                 alignment: WrapAlignment.center,
-                                spacing: 10,
-                                runSpacing: 10,
+                                spacing: 8,
+                                runSpacing: 8,
                                 children: _pool.map((tile) {
                                   return Material(
                                     color: const Color(0xFFFF9F1C),
@@ -424,14 +419,14 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                       borderRadius: BorderRadius.circular(16),
                                       onTap: () => _pickTile(tile),
                                       child: SizedBox(
-                                        width: len > 7 ? 46 : 54,
-                                        height: len > 7 ? 50 : 58,
+                                        width: len > 7 ? 42 : 54,
+                                        height: len > 7 ? 48 : 58,
                                         child: Center(
                                           child: Text(
                                             tile.char,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               color: Colors.white,
-                                              fontSize: 26,
+                                              fontSize: len > 7 ? 22 : 26,
                                               fontWeight: FontWeight.w900,
                                             ),
                                           ),
@@ -442,7 +437,6 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                 }).toList(),
                               ),
                               const SizedBox(height: 24),
-                              // Helpers row
                               Wrap(
                                 spacing: 10,
                                 runSpacing: 8,
@@ -451,17 +445,17 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                                   OutlinedButton.icon(
                                     onPressed: _useHint,
                                     icon: const Icon(Icons.lightbulb_rounded),
-                                    label: const Text('Hint'),
+                                    label: const Text('Hjælp'),
                                   ),
                                   OutlinedButton.icon(
                                     onPressed: _shufflePool,
                                     icon: const Icon(Icons.shuffle_rounded),
-                                    label: const Text('Mix'),
+                                    label: const Text('Bland'),
                                   ),
                                   OutlinedButton.icon(
                                     onPressed: _loadCurrentWord,
                                     icon: const Icon(Icons.skip_next_rounded),
-                                    label: const Text('Skip'),
+                                    label: const Text('Spring over'),
                                   ),
                                 ],
                               ),

@@ -19,16 +19,16 @@ class MemoryMatchGame extends StatefulWidget {
 }
 
 enum _CardTheme {
-  animals('Animals', '🦊', [
+  animals('Dyr', '🦊', [
     '🦊', '🐼', '🦁', '🐸', '🐙', '🦋', '🐳', '🐧', '🦉', '🐢', '🐝', '🦒',
   ]),
-  space('Space', '🚀', [
+  space('Rummet', '🚀', [
     '🚀', '🪐', '👽', '🌟', '☄️', '🛸', '🌙', '🔭', '🛰️', '🌞', '🌌', '🤖',
   ]),
-  dinos('Dinos', '🦖', [
+  dinos('Dinoer', '🦖', [
     '🦕', '🦖', '🐊', '🐞', '🦎', '🐉', '🐢', '🐌', '🦋', '🦂', '🪲', '🦩',
   ]),
-  treats('Yummy', '🍕', [
+  treats('Lækkerier', '🍕', [
     '🍕', '🍩', '🍓', '🍉', '🧁', '🌮', '🍦', '🍪', '🍿', '🥑', '🥨', '🍒',
   ]);
 
@@ -198,7 +198,7 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
     final (cols, rows) = _gridDims;
 
     return GameScaffold(
-      title: 'Memory Match',
+      title: 'Vendespil',
       accentColor: const Color(0xFF118AB2),
       onRestart: _setupBoard,
       trailing: [
@@ -358,7 +358,7 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
                       ),
                       const SizedBox(height: 10),
                       const Text(
-                        'You Matched Them All!',
+                        'Du fandt alle parrene!',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 24,
@@ -367,7 +367,7 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Finished in $_moves moves',
+                        'Klaret på $_moves træk',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -382,7 +382,7 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
                           foregroundColor: Colors.white,
                         ),
                         icon: const Icon(Icons.replay_rounded),
-                        label: const Text('Play Again'),
+                        label: const Text('Spil igen'),
                       ),
                     ],
                   ),

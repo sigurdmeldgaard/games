@@ -271,7 +271,7 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
       autofocus: true,
       onKeyEvent: _handleKey,
       child: GameScaffold(
-        title: 'Math Rockets',
+        title: 'Matematik-raket',
         accentColor: const Color(0xFF8338EC),
         darkBackground: true,
         onRestart: _resetSession,
@@ -304,9 +304,9 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
                         accentColor: const Color(0xFF8338EC),
                         dark: true,
                         labels: const {
-                          Difficulty.easy: 'Starter (6+)',
-                          Difficulty.normal: 'Explorer (8+)',
-                          Difficulty.hard: 'Master (10+)',
+                          Difficulty.easy: 'Begynder (6+)',
+                          Difficulty.normal: 'Udforsker (8+)',
+                          Difficulty.hard: 'Mester (10+)',
                         },
                         onChanged: (d) {
                           _difficulty = d;
@@ -340,7 +340,7 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
                                       alignment: WrapAlignment.spaceBetween,
                                       children: [
                                         Text(
-                                          'Rocket Fuel: $_fuel / $_missionGoal',
+                                          'Raketbrændstof: $_fuel / $_missionGoal',
                                           style: const TextStyle(
                                             color: Colors.white,
                                             fontWeight: FontWeight.w800,
@@ -348,7 +348,7 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
                                           ),
                                         ),
                                         Text(
-                                          'Launches: $_missions  •  Best: $_bestScore',
+                                          'Opsendelser: $_missions  •  Rekord: $_bestScore',
                                           style: TextStyle(
                                             color: Colors.white
                                                 .withValues(alpha: 0.72),
@@ -494,16 +494,16 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
                         const Text('🚀✨', style: TextStyle(fontSize: 54)),
                         const SizedBox(height: 8),
                         const Text(
-                          'Blast Off!',
+                          'Afsted mod rummet!',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 30,
+                            fontSize: 28,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Mission #$_missions complete! Score: $_score',
+                          'Mission nr. $_missions fuldført! Point: $_score',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: Color(0xFFFFD166),
@@ -519,7 +519,7 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
                             foregroundColor: const Color(0xFF13182B),
                           ),
                           icon: const Icon(Icons.rocket_launch_rounded),
-                          label: const Text('Next Mission!'),
+                          label: const Text('Næste mission!'),
                         ),
                       ],
                     ),

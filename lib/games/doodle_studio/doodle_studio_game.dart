@@ -20,10 +20,10 @@ enum _BrushMode { normal, rainbow, neon, eraser, stamp }
 
 enum _ColoringTemplate {
   blank('Blank'),
-  rocket('Rocket'),
-  castle('Castle'),
-  butterfly('Butterfly'),
-  rainbow('Rainbow');
+  rocket('Raket'),
+  castle('Slot'),
+  butterfly('Sommerfugl'),
+  rainbow('Regnbue');
 
   const _ColoringTemplate(this.label);
   final String label;
@@ -164,13 +164,13 @@ class _DoodleStudioGameState extends State<DoodleStudioGame> {
       if (data == null) return;
       PlayBoxStorage.instance.downloadPng(
         data.buffer.asUint8List(),
-        'playbox-doodle.png',
+        'spillekassen-tegning.png',
       );
       SoundEngine.instance.playBonus();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Saved your artwork! 🎨'),
+            content: Text('Din tegning er gemt! 🎨'),
             duration: Duration(seconds: 2),
           ),
         );
@@ -183,21 +183,21 @@ class _DoodleStudioGameState extends State<DoodleStudioGame> {
   @override
   Widget build(BuildContext context) {
     return GameScaffold(
-      title: 'Doodle Studio',
+      title: 'Tegnestue',
       accentColor: const Color(0xFFFF6B6B),
       trailing: [
         IconButton(
-          tooltip: 'Undo',
+          tooltip: 'Fortryd',
           onPressed: _items.isEmpty ? null : _undo,
           icon: const Icon(Icons.undo_rounded),
         ),
         IconButton(
-          tooltip: 'Clear Canvas',
+          tooltip: 'Ryd lærred',
           onPressed: _items.isEmpty ? null : _clearCanvas,
           icon: const Icon(Icons.delete_outline_rounded),
         ),
         IconButton(
-          tooltip: 'Save PNG',
+          tooltip: 'Gem billede',
           onPressed: _saveImage,
           icon: const Icon(Icons.download_rounded),
         ),
@@ -212,14 +212,14 @@ class _DoodleStudioGameState extends State<DoodleStudioGame> {
               children: [
                 _ToolChip(
                   icon: Icons.brush_rounded,
-                  label: 'Brush',
+                  label: 'Pensel',
                   selected: _mode == _BrushMode.normal,
                   onTap: () => setState(() => _mode = _BrushMode.normal),
                 ),
                 const SizedBox(width: 6),
                 _ToolChip(
                   icon: Icons.auto_awesome_rounded,
-                  label: 'Rainbow',
+                  label: 'Regnbue',
                   selected: _mode == _BrushMode.rainbow,
                   color: const Color(0xFF8338EC),
                   onTap: () => setState(() => _mode = _BrushMode.rainbow),
@@ -238,7 +238,7 @@ class _DoodleStudioGameState extends State<DoodleStudioGame> {
                 const SizedBox(width: 6),
                 _ToolChip(
                   icon: Icons.emoji_emotions_rounded,
-                  label: 'Stamps',
+                  label: 'Stempler',
                   selected: _mode == _BrushMode.stamp,
                   color: const Color(0xFFFF9F1C),
                   onTap: () => setState(() => _mode = _BrushMode.stamp),
@@ -246,7 +246,7 @@ class _DoodleStudioGameState extends State<DoodleStudioGame> {
                 const SizedBox(width: 6),
                 _ToolChip(
                   icon: Icons.cleaning_services_rounded,
-                  label: 'Eraser',
+                  label: 'Viskelæder',
                   selected: _mode == _BrushMode.eraser,
                   color: Colors.blueGrey,
                   onTap: () => setState(() => _mode = _BrushMode.eraser),
@@ -256,7 +256,7 @@ class _DoodleStudioGameState extends State<DoodleStudioGame> {
                   icon: _darkPaper
                       ? Icons.light_mode_rounded
                       : Icons.dark_mode_rounded,
-                  label: _darkPaper ? 'Night' : 'Paper',
+                  label: _darkPaper ? 'Nat' : 'Papir',
                   selected: _darkPaper,
                   color: const Color(0xFF2B2D42),
                   onTap: () {
@@ -286,7 +286,7 @@ class _DoodleStudioGameState extends State<DoodleStudioGame> {
                           .map(
                             (t) => DropdownMenuItem(
                               value: t,
-                              child: Text('Page: ${t.label}'),
+                              child: Text('Malebog: ${t.label}'),
                             ),
                           )
                           .toList(),

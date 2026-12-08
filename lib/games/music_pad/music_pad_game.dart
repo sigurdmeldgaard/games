@@ -18,9 +18,9 @@ class MusicPadGame extends StatefulWidget {
 }
 
 enum _Instrument {
-  xylophone('Xylophone', 'triangle', 0.24),
-  synth('Space Synth', 'sawtooth', 0.28),
-  chime('Magic Chime', 'sine', 0.45);
+  xylophone('Xylofon', 'triangle', 0.24),
+  synth('Rum-synth', 'sawtooth', 0.28),
+  chime('Trylleklokke', 'sine', 0.45);
 
   const _Instrument(this.label, this.wave, this.duration);
   final String label;
@@ -58,10 +58,10 @@ class _MusicPadGameState extends State<MusicPadGame> {
   ];
 
   static const _songs = [
-    _SongGuide('Free Play', []),
-    _SongGuide('Twinkle Star', [0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0]),
-    _SongGuide('Mary\'s Lamb', [2, 1, 0, 1, 2, 2, 2, 1, 1, 1, 2, 4, 4]),
-    _SongGuide('Ode to Joy', [2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1]),
+    _SongGuide('Spil frit', []),
+    _SongGuide('Lille Stjerne', [0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0]),
+    _SongGuide('Mester Jakob', [0, 1, 2, 0, 0, 1, 2, 0, 2, 3, 4, 2, 3, 4]),
+    _SongGuide('Glædens Ode', [2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1]),
   ];
 
   final FocusNode _focusNode = FocusNode();
@@ -78,7 +78,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
   List<int> _echoSequence = [];
   int _echoInputPos = 0;
   int _echoBest = 0;
-  String _echoStatus = 'Tap Start to play Melody Echo!';
+  String _echoStatus = 'Tryk Start for at spille Melodi-ekko!';
   int _confettiKey = 0;
   int? _lastGlideBar;
 
@@ -144,7 +144,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
     setState(() {
       _echoSequence = [_rng.nextInt(_notes.length)];
       _echoInputPos = 0;
-      _echoStatus = 'Watch and listen...';
+      _echoStatus = 'Se og lyt...';
     });
     await _playEchoSequence();
   }
@@ -152,7 +152,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
   Future<void> _playEchoSequence() async {
     setState(() {
       _echoPlaying = true;
-      _echoStatus = 'Listen carefully... (Round ${_echoSequence.length})';
+      _echoStatus = 'Lyt godt efter... (Runde ${_echoSequence.length})';
     });
     await Future.delayed(const Duration(milliseconds: 450));
     for (final noteIdx in _echoSequence) {
@@ -164,7 +164,8 @@ class _MusicPadGameState extends State<MusicPadGame> {
     setState(() {
       _echoPlaying = false;
       _echoInputPos = 0;
-      _echoStatus = 'Your turn! Tap ${_echoSequence.length} note${_echoSequence.length == 1 ? '' : 's'}';
+      _echoStatus =
+          'Din tur! Tryk ${_echoSequence.length} ${_echoSequence.length == 1 ? 'tone' : 'toner'}';
     });
   }
 
@@ -183,7 +184,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
           PlayBoxStorage.instance.addStars(_gameId, 1);
         }
         setState(() {
-          _echoStatus = 'Nice! Next note...';
+          _echoStatus = 'Flot! Næste tone...';
           _echoSequence.add(_rng.nextInt(_notes.length));
         });
         Future.delayed(const Duration(milliseconds: 520), () {
@@ -193,7 +194,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
     } else {
       SoundEngine.instance.playWrong();
       setState(() {
-        _echoStatus = 'Oops! You reached round ${_echoSequence.length}. Tap Start!';
+        _echoStatus = 'Ups! Du nåede til runde ${_echoSequence.length}. Tryk Start!';
         _echoSequence = [];
       });
     }
@@ -221,13 +222,13 @@ class _MusicPadGameState extends State<MusicPadGame> {
       autofocus: true,
       onKeyEvent: _handleKey,
       child: GameScaffold(
-        title: 'Rainbow Music Pad',
+        title: 'Regnbue-musik',
         accentColor: const Color(0xFF06D6A0),
         trailing: [
           if (_echoMode)
             StatPill(
               icon: Icons.emoji_events_rounded,
-              label: 'Best $_echoBest',
+              label: 'Rekord $_echoBest',
               color: AppTheme.sunny,
             ),
         ],
@@ -248,12 +249,12 @@ class _MusicPadGameState extends State<MusicPadGame> {
                           ButtonSegment(
                             value: false,
                             icon: Icon(Icons.music_note_rounded),
-                            label: Text('Play Songs'),
+                            label: Text('Spil sange'),
                           ),
                           ButtonSegment(
                             value: true,
                             icon: Icon(Icons.hearing_rounded),
-                            label: Text('Melody Echo'),
+                            label: Text('Melodi-ekko'),
                           ),
                         ],
                         selected: {_echoMode},
@@ -263,7 +264,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
                             _echoMode = v.first;
                             _echoSequence = [];
                             _echoPlaying = false;
-                            _echoStatus = 'Tap Start to play Melody Echo!';
+                            _echoStatus = 'Tryk Start for at spille Melodi-ekko!';
                           });
                         },
                       ),
@@ -332,7 +333,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
                                   ),
                                 ),
                                 child: Text(
-                                  _echoSequence.isEmpty ? 'Start' : 'Restart',
+                                  _echoSequence.isEmpty ? 'Start' : 'Forfra',
                                 ),
                               ),
                             ],

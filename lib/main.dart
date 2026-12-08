@@ -14,7 +14,7 @@ class PlayBoxApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'PlayBox Arcade',
+      title: 'SpilleKassen',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.build(),
       home: const HomeScreen(),
