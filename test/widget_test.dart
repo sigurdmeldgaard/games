@@ -6,7 +6,7 @@ import 'package:playbox/games/game_registry.dart';
 import 'package:playbox/main.dart';
 
 void main() {
-  testWidgets('Home screen lists all 8 Danish games and filters by category', (
+  testWidgets('Home screen lists all 9 Danish games and filters by category', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1024, 900));
@@ -23,6 +23,7 @@ void main() {
     // Filter to Hjernegymnastik
     await tester.tap(find.text('Hjernegymnastik'));
     await tester.pumpAndSettle();
+    expect(find.text('Trædoku'), findsOneWidget);
     expect(find.text('Vendespil'), findsOneWidget);
     expect(find.text('Labyrint'), findsOneWidget);
     expect(find.text('Klods-knuser'), findsNothing);

@@ -8,6 +8,7 @@ import 'maze/maze_game.dart';
 import 'memory_match/memory_match_game.dart';
 import 'music_pad/music_pad_game.dart';
 import 'snake/snake_game.dart';
+import 'woodoku/woodoku_game.dart';
 import 'word_scramble/word_scramble_game.dart';
 
 class GameRegistry {
@@ -31,6 +32,16 @@ class GameRegistry {
       gradient: const [Color(0xFF06D6A0), Color(0xFF059669)],
       ageLabel: '6–10+ år',
       builder: (_) => const SnakeGame(),
+    ),
+    GameDefinition(
+      id: 'traedoku',
+      title: 'Trædoku',
+      subtitle: 'Sæt træklodser i 9×9 felter og ryd rækker og bokse',
+      emoji: '🪵',
+      category: GameCategory.puzzle,
+      gradient: const [Color(0xFFC87A3B), Color(0xFF945322)],
+      ageLabel: '6–10+ år',
+      builder: (_) => const WoodokuGame(),
     ),
     GameDefinition(
       id: 'memory_match',
