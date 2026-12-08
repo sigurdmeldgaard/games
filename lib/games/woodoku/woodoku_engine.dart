@@ -389,6 +389,9 @@ class WoodokuEngine {
   /// `0` means empty; `1..4` represents the wood block tint index + 1.
   late List<List<int>> _board;
   late List<WoodokuPiece?> _tray;
+  late WoodokuPiece _nextPiece;
+  final List<int> _slotVersions = [0, 0, 0];
+  int _nextVersion = 0;
 
   int _score = 0;
   int _streak = 0;
@@ -403,6 +406,9 @@ class WoodokuEngine {
   int get totalBoxesCleared => _totalBoxesCleared;
   bool get isGameOver => _gameOver;
   List<WoodokuPiece?> get tray => List.unmodifiable(_tray);
+  WoodokuPiece get nextPiece => _nextPiece;
+  int slotVersion(int index) => _slotVersions[index];
+  int get nextVersion => _nextVersion;
 
   int cellAt(int row, int col) => _board[row][col];
 
@@ -415,13 +421,14 @@ class WoodokuEngine {
     _totalBoxesCleared = 0;
     _gameOver = false;
     _tray = List.filled(traySize, null);
-    _dealTray();
+    _dealInitialTray();
   }
 
   /// Helper primarily for unit tests to inspect/setup custom board states.
   void loadCustomState({
     required List<List<int>> board,
     required List<WoodokuPiece?> tray,
+    WoodokuPiece? nextPiece,
     int score = 0,
     int streak = 0,
   }) {
@@ -430,6 +437,7 @@ class WoodokuEngine {
       for (final row in board) List<int>.of(row),
     ];
     _tray = List<WoodokuPiece?>.of(tray);
+    _nextPiece = nextPiece ?? _drawRandomPiece();
     _score = score;
     _streak = streak;
     _gameOver = !hasAnyValidMove();
@@ -574,7 +582,10 @@ class WoodokuEngine {
       placedCells.add(GridCell(r, col));
     }
 
-    _tray[trayIndex] = null;
+    // Promote the previewed next piece directly into the played slot and
+    // draw a fresh upcoming preview piece every turn.
+    _tray[trayIndex] = _nextPiece;
+    _slotVersions[trayIndex] += 1;
 
     // Clear all completed rows, columns, and 3x3 boxes simultaneously
     for (final cell in preview.cells) {
@@ -596,12 +607,8 @@ class WoodokuEngine {
     }
     _score += earned;
 
-    var refilled = false;
-    if (_tray.every((p) => p == null)) {
-      _dealTray();
-      refilled = true;
-    }
-
+    _nextPiece = _drawNextPiece();
+    _nextVersion += 1;
     _gameOver = !hasAnyValidMove();
 
     return WoodokuPlacementResult(
@@ -610,26 +617,44 @@ class WoodokuEngine {
       pointsEarned: earned,
       comboCount: combo,
       streakCount: _streak,
-      refilledTray: refilled,
+      refilledTray: true,
       isGameOver: _gameOver,
     );
   }
 
-  void _dealTray() {
+  WoodokuPiece _drawRandomPiece() {
     final pool = WoodokuCatalog.idsFor(_difficulty);
-    final dealt = <WoodokuPiece>[];
+    final id = pool[_rng.nextInt(pool.length)];
+    final tint = _rng.nextInt(4);
+    return WoodokuCatalog.byId(id, tintIndex: tint)!;
+  }
 
-    for (var i = 0; i < traySize; i++) {
-      final id = pool[_rng.nextInt(pool.length)];
-      final tint = _rng.nextInt(4);
-      dealt.add(WoodokuCatalog.byId(id, tintIndex: tint)!);
+  WoodokuPiece _drawNextPiece() {
+    final candidate = _drawRandomPiece();
+    if (_difficulty == Difficulty.easy && !canPlaceAnywhere(candidate)) {
+      final pool = WoodokuCatalog.idsFor(_difficulty).toSet();
+      final placeableIds = pool.where((id) {
+        final piece = WoodokuCatalog.byId(id);
+        return piece != null && canPlaceAnywhere(piece);
+      }).toList();
+      if (placeableIds.isNotEmpty) {
+        final pick = placeableIds[_rng.nextInt(placeableIds.length)];
+        return WoodokuCatalog.byId(pick, tintIndex: _rng.nextInt(4))!;
+      }
     }
+    return candidate;
+  }
 
-    // On Easy/Normal, if none of the 3 random pieces fit yet, swap slot 0
-    // for a placeable shape (if one exists) to avoid unfair RNG lockouts.
+  void _dealInitialTray() {
+    final dealt = List<WoodokuPiece>.generate(
+      traySize,
+      (_) => _drawRandomPiece(),
+    );
+
     if (_difficulty != Difficulty.hard &&
         !dealt.any((p) => canPlaceAnywhere(p))) {
-      final placeableIds = pool.toSet().where((id) {
+      final pool = WoodokuCatalog.idsFor(_difficulty).toSet();
+      final placeableIds = pool.where((id) {
         final piece = WoodokuCatalog.byId(id);
         return piece != null && canPlaceAnywhere(piece);
       }).toList();
@@ -640,6 +665,11 @@ class WoodokuEngine {
     }
 
     _tray = List<WoodokuPiece?>.of(dealt);
+    for (var i = 0; i < traySize; i++) {
+      _slotVersions[i] += 1;
+    }
+    _nextPiece = _drawNextPiece();
+    _nextVersion += 1;
   }
 
   String serialize() {
@@ -647,6 +677,7 @@ class WoodokuEngine {
       'difficulty': _difficulty.name,
       'board': _board,
       'tray': _tray.map((p) => p?.toJson()).toList(),
+      'next': _nextPiece.toJson(),
       'score': _score,
       'streak': _streak,
       'lines': _totalLinesCleared,
@@ -690,7 +721,26 @@ class WoodokuEngine {
 
       _difficulty = diff;
       _board = restoredBoard;
+
+      // Migrate older saves that had empty tray slots to always-full 3-piece tray
+      for (var i = 0; i < traySize; i++) {
+        restoredTray[i] ??= _drawRandomPiece();
+        _slotVersions[i] += 1;
+      }
       _tray = restoredTray;
+
+      final rawNext = map['next'];
+      if (rawNext is Map<String, dynamic>) {
+        final next = WoodokuCatalog.byId(
+          rawNext['id'] as String,
+          tintIndex: (rawNext['tint'] as num).toInt(),
+        );
+        _nextPiece = next ?? _drawNextPiece();
+      } else {
+        _nextPiece = _drawNextPiece();
+      }
+      _nextVersion += 1;
+
       _score = (map['score'] as num?)?.toInt() ?? 0;
       _streak = (map['streak'] as num?)?.toInt() ?? 0;
       _totalLinesCleared = (map['lines'] as num?)?.toInt() ?? 0;

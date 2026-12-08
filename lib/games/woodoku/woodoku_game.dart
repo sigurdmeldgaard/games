@@ -54,13 +54,14 @@ class _WoodokuGameState extends State<WoodokuGame>
   late WoodokuEngine _engine;
   late final AnimationController _clearAnim;
   late final AnimationController _calloutAnim;
+  late final AnimationController _pickupAnim;
+  final ValueNotifier<Offset?> _dragPos = ValueNotifier<Offset?>(null);
 
   int _bestScore = 0;
   int _confettiKey = 0;
 
   // Dragging state
   int? _draggingIndex;
-  Offset? _dragGlobalPos;
   bool _dragIsTouch = false;
   GridCell? _hoverAnchor;
   WoodokuClearPreview _hoverClearPreview = WoodokuClearPreview.empty;
@@ -104,20 +105,27 @@ class _WoodokuGameState extends State<WoodokuGame>
           setState(() => _callout = null);
         }
       });
+
+    _pickupAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 110),
+    );
   }
 
   @override
   void dispose() {
     _clearAnim.dispose();
     _calloutAnim.dispose();
+    _pickupAnim.dispose();
+    _dragPos.dispose();
     super.dispose();
   }
 
   void _startNewGame({Difficulty? difficulty}) {
+    _dragPos.value = null;
     setState(() {
       _engine.reset(difficulty: difficulty ?? _engine.difficulty);
       _draggingIndex = null;
-      _dragGlobalPos = null;
       _hoverAnchor = null;
       _hoverClearPreview = WoodokuClearPreview.empty;
       _selectedTrayIndex = null;
@@ -151,18 +159,21 @@ class _WoodokuGameState extends State<WoodokuGame>
       volume: 0.13,
       endFrequency: 340,
     );
+    _dragIsTouch = kind == PointerDeviceKind.touch;
+    _dragPos.value = globalPos;
+    _pickupAnim.forward(from: 0);
     setState(() {
       _draggingIndex = trayIndex;
       _selectedTrayIndex = trayIndex;
-      _dragIsTouch = kind == PointerDeviceKind.touch;
-      _dragGlobalPos = globalPos;
     });
     _updateHoverFromGlobal(globalPos);
   }
 
   void _updateDrag(Offset globalPos) {
     if (_draggingIndex == null) return;
-    _dragGlobalPos = globalPos;
+    // Update ValueNotifier directly for 60/120fps GPU-translated drag movement
+    // without triggering full widget-tree rebuilds on every pixel!
+    _dragPos.value = globalPos;
     _updateHoverFromGlobal(globalPos);
   }
 
@@ -172,18 +183,18 @@ class _WoodokuGameState extends State<WoodokuGame>
     if (idx != null && anchor != null) {
       _commitPlacement(idx, anchor.row, anchor.col);
     }
+    _dragPos.value = null;
     setState(() {
       _draggingIndex = null;
-      _dragGlobalPos = null;
       _hoverAnchor = null;
       _hoverClearPreview = WoodokuClearPreview.empty;
     });
   }
 
   void _cancelDrag() {
+    _dragPos.value = null;
     setState(() {
       _draggingIndex = null;
-      _dragGlobalPos = null;
       _hoverAnchor = null;
       _hoverClearPreview = WoodokuClearPreview.empty;
     });
@@ -217,8 +228,7 @@ class _WoodokuGameState extends State<WoodokuGame>
         : WoodokuClearPreview.empty;
 
     if (best != _hoverAnchor ||
-        preview.totalGroups != _hoverClearPreview.totalGroups ||
-        _dragGlobalPos != globalPos) {
+        preview.totalGroups != _hoverClearPreview.totalGroups) {
       setState(() {
         _hoverAnchor = best;
         _hoverClearPreview = preview;
@@ -471,21 +481,23 @@ class _WoodokuGameState extends State<WoodokuGame>
                                 child: Stack(
                                   fit: StackFit.expand,
                                   children: [
-                                    AnimatedBuilder(
-                                      animation: _clearAnim,
-                                      builder: (context, _) {
-                                        return CustomPaint(
-                                          key: _boardKey,
-                                          painter: _WoodokuBoardPainter(
-                                            engine: _engine,
-                                            ghostPiece: ghostPiece,
-                                            ghostAnchor: _hoverAnchor,
-                                            clearPreview: _hoverClearPreview,
-                                            clearingTiles: _clearingTiles,
-                                            clearProgress: _clearAnim.value,
-                                          ),
-                                        );
-                                      },
+                                    RepaintBoundary(
+                                      child: AnimatedBuilder(
+                                        animation: _clearAnim,
+                                        builder: (context, _) {
+                                          return CustomPaint(
+                                            key: _boardKey,
+                                            painter: _WoodokuBoardPainter(
+                                              engine: _engine,
+                                              ghostPiece: ghostPiece,
+                                              ghostAnchor: _hoverAnchor,
+                                              clearPreview: _hoverClearPreview,
+                                              clearingTiles: _clearingTiles,
+                                              clearProgress: _clearAnim.value,
+                                            ),
+                                          );
+                                        },
+                                      ),
                                     ),
                                     // Floating combo callout
                                     if (_callout != null)
@@ -642,88 +654,213 @@ class _WoodokuGameState extends State<WoodokuGame>
                 ),
               ),
               const SizedBox(height: 8),
-              // 3-Piece Wooden Tray
+              // 3-Piece Wooden Tray + Next Piece Preview ("Næste")
               Expanded(
                 flex: 3,
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
+                    constraints: const BoxConstraints(maxWidth: 620),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF6E7CE),
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: const Color(0xFFD6B98C),
-                            width: 2,
-                          ),
-                        ),
-                        child: Row(
-                          children: List.generate(WoodokuEngine.traySize, (i) {
-                            final piece = _engine.tray[i];
-                            final isDraggingThis = _draggingIndex == i;
-                            final isSelected = _selectedTrayIndex == i;
-                            final canFit = piece != null &&
-                                _engine.canPlaceAnywhere(piece);
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: Row(
+                        children: [
+                          // 3 playable pieces repository
+                          Expanded(
+                            flex: 10,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF6E7CE),
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(
+                                  color: const Color(0xFFD6B98C),
+                                  width: 2,
+                                ),
+                              ),
+                              child: Row(
+                                children: List.generate(WoodokuEngine.traySize, (i) {
+                                  final piece = _engine.tray[i];
+                                  final isDraggingThis = _draggingIndex == i;
+                                  final isSelected = _selectedTrayIndex == i;
+                                  final canFit = piece != null &&
+                                      _engine.canPlaceAnywhere(piece);
 
-                            return Expanded(
-                              child: piece == null
-                                  ? const SizedBox.expand()
-                                  : Listener(
-                                      behavior: HitTestBehavior.opaque,
-                                      onPointerDown: (e) => _beginDrag(
-                                        i,
-                                        e.position,
-                                        e.kind,
-                                      ),
-                                      onPointerMove: (e) =>
-                                          _updateDrag(e.position),
-                                      onPointerUp: (_) => _endDrag(),
-                                      onPointerCancel: (_) => _cancelDrag(),
-                                      child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 140),
-                                        margin: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isSelected && !isDraggingThis
-                                              ? const Color(0xFFFFD166)
-                                                  .withValues(alpha: 0.35)
-                                              : Colors.transparent,
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                          border: isSelected && !isDraggingThis
-                                              ? Border.all(
-                                                  color:
-                                                      const Color(0xFFB4692E),
-                                                  width: 2,
-                                                )
-                                              : null,
-                                        ),
-                                        child: Opacity(
-                                          opacity: isDraggingThis
-                                              ? 0.15
-                                              : (canFit ? 1.0 : 0.35),
-                                          child: Center(
-                                            child: Padding(
-                                              padding: const EdgeInsets.all(8),
-                                              child: _TrayPiecePreview(
-                                                piece: piece,
+                                  return Expanded(
+                                    child: piece == null
+                                        ? const SizedBox.expand()
+                                        : Listener(
+                                            key: ValueKey('tray_slot_$i'),
+                                            behavior: HitTestBehavior.opaque,
+                                            onPointerDown: (e) => _beginDrag(
+                                              i,
+                                              e.position,
+                                              e.kind,
+                                            ),
+                                            onPointerMove: (e) =>
+                                                _updateDrag(e.position),
+                                            onPointerUp: (_) => _endDrag(),
+                                            onPointerCancel: (_) =>
+                                                _cancelDrag(),
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 140,
                                               ),
+                                              margin:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: isSelected &&
+                                                        !isDraggingThis
+                                                    ? const Color(0xFFFFD166)
+                                                        .withValues(alpha: 0.35)
+                                                    : Colors.transparent,
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                border: isSelected &&
+                                                        !isDraggingThis
+                                                    ? Border.all(
+                                                        color: const Color(
+                                                          0xFFB4692E,
+                                                        ),
+                                                        width: 2,
+                                                      )
+                                                    : null,
+                                              ),
+                                              child: Opacity(
+                                                opacity: isDraggingThis
+                                                    ? 0.15
+                                                    : (canFit ? 1.0 : 0.35),
+                                                child: Center(
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.all(6),
+                                                    child: AnimatedSwitcher(
+                                                      duration: const Duration(
+                                                        milliseconds: 220,
+                                                      ),
+                                                      transitionBuilder: (
+                                                        child,
+                                                        anim,
+                                                      ) {
+                                                        return ScaleTransition(
+                                                          scale: CurvedAnimation(
+                                                            parent: anim,
+                                                            curve: Curves
+                                                                .easeOutBack,
+                                                          ),
+                                                          child: FadeTransition(
+                                                            opacity: anim,
+                                                            child: child,
+                                                          ),
+                                                        );
+                                                      },
+                                                      child: KeyedSubtree(
+                                                        key: ValueKey(
+                                                          'slot_${i}_${_engine.slotVersion(i)}',
+                                                        ),
+                                                        child:
+                                                            _TrayPiecePreview(
+                                                          piece: piece,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                  );
+                                }),
+                              ),
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 3),
+                            child: Icon(
+                              Icons.arrow_back_rounded,
+                              size: 18,
+                              color: Color(0xFFB4692E),
+                            ),
+                          ),
+                          // Upcoming next piece preview box
+                          Expanded(
+                            flex: 4,
+                            child: Container(
+                              key: const ValueKey('next_piece_preview'),
+                              padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEBD6B3),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xFFC5A06B),
+                                  width: 2,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFB4692E)
+                                          .withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Text(
+                                      'Næste',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFF7A441C),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Expanded(
+                                    child: Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(4),
+                                        child: AnimatedSwitcher(
+                                          duration: const Duration(
+                                            milliseconds: 220,
+                                          ),
+                                          transitionBuilder: (child, anim) {
+                                            return ScaleTransition(
+                                              scale: CurvedAnimation(
+                                                parent: anim,
+                                                curve: Curves.easeOutBack,
+                                              ),
+                                              child: FadeTransition(
+                                                opacity: anim,
+                                                child: child,
+                                              ),
+                                            );
+                                          },
+                                          child: KeyedSubtree(
+                                            key: ValueKey(
+                                              'next_${_engine.nextVersion}',
+                                            ),
+                                            child: _TrayPiecePreview(
+                                              piece: _engine.nextPiece,
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
-                            );
-                          }),
-                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -731,10 +868,8 @@ class _WoodokuGameState extends State<WoodokuGame>
               ),
             ],
           ),
-          // Floating full-scale dragged wooden piece overlay
-          if (_draggingIndex != null &&
-              _dragGlobalPos != null &&
-              _engine.tray[_draggingIndex!] != null)
+          // Floating full-scale dragged wooden piece overlay (GPU-translated)
+          if (_draggingIndex != null && _engine.tray[_draggingIndex!] != null)
             _buildDraggedPieceOverlay(),
           ConfettiOverlay(burstKey: _confettiKey),
         ],
@@ -744,25 +879,51 @@ class _WoodokuGameState extends State<WoodokuGame>
 
   Widget _buildDraggedPieceOverlay() {
     final piece = _engine.tray[_draggingIndex!]!;
-    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
-    if (stackBox == null) return const SizedBox.shrink();
-
-    final local = stackBox.globalToLocal(_dragGlobalPos!);
     final cell = _lastCellSize;
     final w = piece.width * cell;
     final h = piece.height * cell;
 
-    return Positioned(
-      left: local.dx - w * 0.5,
-      top: local.dy - _dragLiftY - h * 0.5,
+    final pieceWidget = RepaintBoundary(
+      child: CustomPaint(
+        size: Size(w, h),
+        painter: _FloatingPiecePainter(
+          piece: piece,
+          cellSize: cell,
+          glow: _hoverClearPreview.hasClears,
+        ),
+      ),
+    );
+
+    return Positioned.fill(
       child: IgnorePointer(
-        child: CustomPaint(
-          size: Size(w, h),
-          painter: _FloatingPiecePainter(
-            piece: piece,
-            cellSize: cell,
-            glow: _hoverClearPreview.hasClears,
-          ),
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_dragPos, _pickupAnim]),
+          child: pieceWidget,
+          builder: (context, child) {
+            final globalPos = _dragPos.value;
+            final stackBox =
+                _stackKey.currentContext?.findRenderObject() as RenderBox?;
+            if (globalPos == null || stackBox == null) {
+              return const SizedBox.shrink();
+            }
+            final local = stackBox.globalToLocal(globalPos);
+            final t = Curves.easeOutCubic.transform(_pickupAnim.value);
+            final lift = _dragLiftY * t;
+            final scale = 0.68 + 0.32 * t;
+            final tx = local.dx - w * 0.5;
+            final ty = local.dy - lift - h * 0.5;
+
+            return Align(
+              alignment: Alignment.topLeft,
+              child: Transform.translate(
+                offset: Offset(tx, ty),
+                child: Transform.scale(
+                  scale: scale,
+                  child: child,
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

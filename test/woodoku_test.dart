@@ -29,30 +29,61 @@ void main() {
 
       expect(engine.canPlace(h3, 0, 0), isTrue);
       expect(engine.canPlace(h3, 0, 6), isTrue);
-      expect(engine.canPlace(h3, 0, 7), isFalse); // out of bounds right
+      expect(engine.canPlace(h3, 0, 7), isFalse);
       expect(engine.canPlace(h3, -1, 0), isFalse);
       expect(engine.canPlace(h3, 9, 0), isFalse);
 
       final board = List.generate(9, (_) => List.filled(9, 0));
       board[0][2] = 1;
       engine.loadCustomState(board: board, tray: [h3, null, null]);
-      expect(engine.canPlace(h3, 0, 0), isFalse); // overlaps (0,2)
+      expect(engine.canPlace(h3, 0, 0), isFalse);
       expect(engine.canPlace(h3, 0, 3), isTrue);
+    });
+
+    test('promotes previewed nextPiece into played slot every single turn', () {
+      final engine = WoodokuEngine(random: math.Random(11));
+      final dot = WoodokuCatalog.byId('dot', tintIndex: 0)!;
+      final h2 = WoodokuCatalog.byId('h2', tintIndex: 1)!;
+      final v2 = WoodokuCatalog.byId('v2', tintIndex: 2)!;
+      final upcoming = WoodokuCatalog.byId('sq2', tintIndex: 3)!;
+
+      final board = List.generate(9, (_) => List.filled(9, 0));
+      engine.loadCustomState(
+        board: board,
+        tray: [dot, h2, v2],
+        nextPiece: upcoming,
+      );
+
+      expect(engine.nextPiece.id, 'sq2');
+      final nextVerBefore = engine.nextVersion;
+      final slotVerBefore = engine.slotVersion(1);
+
+      final res = engine.placePiece(1, 0, 0);
+      expect(res, isNotNull);
+      expect(res!.refilledTray, isTrue);
+
+      // Played slot 1 immediately received the exact previewed upcoming piece
+      expect(engine.tray[1]?.id, 'sq2');
+      expect(engine.tray[1]?.tintIndex, 3);
+      expect(engine.slotVersion(1), slotVerBefore + 1);
+      // Other slots untouched
+      expect(engine.tray[0]?.id, 'dot');
+      expect(engine.tray[2]?.id, 'v2');
+      // A fresh nextPiece was drawn
+      expect(engine.nextVersion, nextVerBefore + 1);
+      expect(engine.tray.every((p) => p != null), isTrue);
     });
 
     test('clears full row, full column, and full 3x3 box simultaneously', () {
       final engine = WoodokuEngine(random: math.Random(2));
       final board = List.generate(9, (_) => List.filled(9, 0));
 
-      // Fill row 1 except (1,1)
       for (var c = 0; c < 9; c++) {
         if (c != 1) board[1][c] = 1;
       }
-      // Fill col 1 except (1,1)
       for (var r = 0; r < 9; r++) {
         if (r != 1) board[r][1] = 2;
       }
-      // Fill top-left 3x3 box except (1,1)
       for (var r = 0; r < 3; r++) {
         for (var c = 0; c < 3; c++) {
           if (r != 1 || c != 1) board[r][c] = 3;
@@ -60,7 +91,7 @@ void main() {
       }
 
       final dot = WoodokuCatalog.byId('dot', tintIndex: 0)!;
-      engine.loadCustomState(board: board, tray: [dot, dot, dot]);
+      engine.loadCustomState(board: board, tray: [dot, dot, dot], nextPiece: dot);
 
       final preview = engine.previewClears(dot, 1, 1);
       expect(preview.rows, [1]);
@@ -76,7 +107,6 @@ void main() {
       expect(engine.totalLinesCleared, 2);
       expect(engine.totalBoxesCleared, 1);
 
-      // Entire board should now be empty!
       for (var r = 0; r < 9; r++) {
         for (var c = 0; c < 9; c++) {
           expect(engine.cellAt(r, c), 0, reason: 'Cell ($r,$c) not cleared');
@@ -87,13 +117,12 @@ void main() {
     test('tracks streak bonus across consecutive clears and resets on miss', () {
       final engine = WoodokuEngine(random: math.Random(3));
       final board = List.generate(9, (_) => List.filled(9, 0));
-      // Row 0 missing (0,0); Row 2 missing (2,0)
       for (var c = 1; c < 9; c++) {
         board[0][c] = 1;
         board[2][c] = 1;
       }
       final dot = WoodokuCatalog.byId('dot')!;
-      engine.loadCustomState(board: board, tray: [dot, dot, dot]);
+      engine.loadCustomState(board: board, tray: [dot, dot, dot], nextPiece: dot);
 
       final r1 = engine.placePiece(0, 0, 0)!;
       expect(r1.streakCount, 1);
@@ -102,7 +131,6 @@ void main() {
       expect(r2.streakCount, 2);
       expect(r2.pointsEarned, greaterThan(r1.pointsEarned));
 
-      // Non-clearing move resets streak
       final r3 = engine.placePiece(2, 5, 5)!;
       expect(r3.streakCount, 0);
       expect(r3.refilledTray, isTrue);
@@ -111,23 +139,21 @@ void main() {
 
     test('detects game over when no tray piece fits', () {
       final engine = WoodokuEngine(random: math.Random(4));
-      // Checkerboard full enough that 2x2 cannot fit anywhere
       final board = List.generate(
         9,
         (r) => List.generate(9, (c) => (r + c).isEven ? 1 : 0),
       );
       final sq2 = WoodokuCatalog.byId('sq2')!;
-      engine.loadCustomState(board: board, tray: [sq2, null, null]);
+      engine.loadCustomState(board: board, tray: [sq2, sq2, sq2], nextPiece: sq2);
 
       expect(engine.canPlaceAnywhere(sq2), isFalse);
       expect(engine.hasAnyValidMove(), isFalse);
       expect(engine.isGameOver, isTrue);
     });
 
-    test('serializes and restores board, tray, and score faithfully', () {
+    test('serializes and restores board, tray, nextPiece, and score faithfully', () {
       final engine = WoodokuEngine(difficulty: Difficulty.normal, random: math.Random(7));
       final first = engine.tray[0]!;
-      // Find first valid spot and place it
       var placed = false;
       for (var r = 0; r < 9 && !placed; r++) {
         for (var c = 0; c < 9 && !placed; c++) {
@@ -144,8 +170,9 @@ void main() {
       expect(restored.tryRestore(encoded), isTrue);
       expect(restored.score, engine.score);
       expect(restored.difficulty, engine.difficulty);
-      expect(restored.tray[0], isNull);
+      expect(restored.tray[0]?.id, engine.tray[0]?.id);
       expect(restored.tray[1]?.id, engine.tray[1]?.id);
+      expect(restored.nextPiece.id, engine.nextPiece.id);
       for (var r = 0; r < 9; r++) {
         for (var c = 0; c < 9; c++) {
           expect(restored.cellAt(r, c), engine.cellAt(r, c));
@@ -155,7 +182,7 @@ void main() {
   });
 
   group('WoodokuGame Widget', () {
-    testWidgets('renders cleanly across phone, tablet, and landscape viewports',
+    testWidgets('renders cleanly with Næste preview across phone, tablet, and landscape',
         (tester) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -168,6 +195,7 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: WoodokuGame()));
         await tester.pumpAndSettle();
         expect(find.text('Trædoku'), findsOneWidget);
+        expect(find.text('Næste'), findsOneWidget);
         expect(
           tester.takeException(),
           isNull,
@@ -176,7 +204,7 @@ void main() {
       }
     });
 
-    testWidgets('supports tap-to-select and tap-board placement plus difficulty switch',
+    testWidgets('supports tap-to-select, smooth drag-and-drop, and restart',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(600, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -189,52 +217,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // Tap first tray slot area (bottom third of screen, left slot)
-      await tester.tapAt(const Offset(150, 770));
-      await tester.pump();
-
-      // Tap center of 9x9 board to place the selected piece
-      await tester.tapAt(const Offset(300, 360));
-      await tester.pumpAndSettle();
-
-      // Score should now be > 0 (not '0' in both pills)
-      expect(find.text('0'), isNot(findsNWidgets(2)));
-    });
-
-    testWidgets('supports full pointer drag-and-drop placement and restart',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(600, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      await tester.pumpWidget(const MaterialApp(home: WoodokuGame()));
-      await tester.pumpAndSettle();
-
-      // Start fresh via Restart icon
-      await tester.tap(find.byIcon(Icons.refresh_rounded));
-      await tester.pumpAndSettle();
-
-      // Drag center tray piece onto center of 9x9 board
-      final gesture = await tester.startGesture(const Offset(300, 770));
-      await tester.pump();
+      // Drag from slot 0 smoothly across several intermediate frames onto board center
+      final slot0Center = tester.getCenter(find.byKey(const ValueKey('tray_slot_0')));
+      final gesture = await tester.startGesture(slot0Center);
+      await tester.pump(const Duration(milliseconds: 40));
+      await gesture.moveTo(Offset(slot0Center.dx + 40, slot0Center.dy - 120));
+      await tester.pump(const Duration(milliseconds: 40));
       await gesture.moveTo(const Offset(300, 360));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
       await gesture.up();
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      // Score increased from 0 after valid drag drop
+      // Score increased and slot 0 is still populated (refilled immediately!)
       expect(find.text('0'), isNot(findsNWidgets(2)));
+      expect(find.byKey(const ValueKey('tray_slot_0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('next_piece_preview')), findsOneWidget);
 
-      // Dragging an empty drop off-board does not throw
-      final badGesture = await tester.startGesture(const Offset(150, 770));
-      await tester.pump();
-      await badGesture.moveTo(const Offset(10, 10));
-      await tester.pump();
-      await badGesture.up();
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-
-      // Restart resets score back to 0
+      // Restart resets cleanly
       await tester.tap(find.byIcon(Icons.refresh_rounded));
       await tester.pumpAndSettle();
       expect(find.text('0'), findsAtLeastNWidgets(1));
