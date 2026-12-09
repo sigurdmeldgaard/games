@@ -109,6 +109,8 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   static const _stickers = ['👑', '✨', '💖', '🦋', '🌸', '⭐', '🌈', '💎'];
 
   final GlobalKey _canvasKey = GlobalKey();
+  final TransformationController _transformController =
+      TransformationController();
   final Map<String, ColoringPageArtwork> _artworkByPage = {};
 
   int _templateIndex = 0;
@@ -122,11 +124,61 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   double _brushFactor = 0.022;
   ColoringStroke? _activeStroke;
   int _confettiKey = 0;
+  double _zoomScale = 1.0;
+  Size _lastCanvasSize = const Size(360, 360);
 
   @override
   void initState() {
     super.initState();
     _restoreAllProgress();
+    _transformController.addListener(_onTransformChanged);
+  }
+
+  @override
+  void dispose() {
+    _transformController.removeListener(_onTransformChanged);
+    _transformController.dispose();
+    super.dispose();
+  }
+
+  void _onTransformChanged() {
+    final s = _transformController.value.getMaxScaleOnAxis();
+    if ((s - _zoomScale).abs() > 0.02 && mounted) {
+      setState(() => _zoomScale = s);
+    }
+  }
+
+  void _setZoomScale(double targetScale) {
+    final clamped = targetScale.clamp(1.0, 4.5);
+    SoundEngine.instance.playClick();
+    if (clamped <= 1.01) {
+      _transformController.value = Matrix4.identity();
+      setState(() => _zoomScale = 1.0);
+      return;
+    }
+    final size = _lastCanvasSize;
+    final current = _transformController.value;
+    final curScale = current.getMaxScaleOnAxis();
+    // Preserve current viewport center when stepping zoom in/out with buttons
+    final viewCenter = Offset(size.width * 0.5, size.height * 0.5);
+    final sceneCenter = _transformController.toScene(viewCenter);
+    final ratio = clamped / curScale;
+    final tx = (viewCenter.dx - sceneCenter.dx * clamped)
+        .clamp(size.width * (1 - clamped), 0.0);
+    final ty = (viewCenter.dy - sceneCenter.dy * clamped)
+        .clamp(size.height * (1 - clamped), 0.0);
+    if (ratio.isFinite) {
+      final m = Matrix4.identity()
+        ..translateByDouble(tx, ty, 0, 1)
+        ..scaleByDouble(clamped, clamped, 1, 1);
+      _transformController.value = m;
+      setState(() => _zoomScale = clamped);
+    }
+  }
+
+  void _resetZoom() {
+    _transformController.value = Matrix4.identity();
+    _zoomScale = 1.0;
   }
 
   void _restoreAllProgress() {
@@ -168,13 +220,59 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
 
   String? _hitTestRegion(Offset localPos, Size canvasSize) {
     final regions = _template.regions;
+    final paths = <Path>[
+      for (final r in regions) r.pathBuilder(canvasSize),
+    ];
+
+    var directIndex = -1;
     for (var i = regions.length - 1; i >= 0; i--) {
-      final path = regions[i].pathBuilder(canvasSize);
-      if (path.contains(localPos)) {
-        return regions[i].id;
+      if (paths[i].contains(localPos)) {
+        directIndex = i;
+        break;
       }
     }
-    return null;
+
+    // Forgiving micro-target assist: if the finger landed just a few pixels
+    // outside a tiny foreground detail (like a crown gem, pearl, or small star)
+    // painted ABOVE the directly hit region, snap cleanly to that small detail!
+    final canvasArea = canvasSize.width * canvasSize.height;
+    final assistRadius = (13.0 / _zoomScale).clamp(3.0, 14.0);
+    if (directIndex < regions.length - 1) {
+      String? bestSmallId;
+      var bestDistSq = double.infinity;
+
+      for (var i = regions.length - 1; i > directIndex; i--) {
+        final b = paths[i].getBounds();
+        final area = b.width * b.height;
+        if (area <= 0 || area > canvasArea * 0.022) continue;
+        if (!b.inflate(assistRadius).contains(localPos)) continue;
+
+        var touched = false;
+        for (final rFrac in const [0.55, 1.0]) {
+          final rad = assistRadius * rFrac;
+          for (var a = 0; a < 8; a++) {
+            final ang = a * math.pi / 4;
+            final probe =
+                localPos + Offset(math.cos(ang) * rad, math.sin(ang) * rad);
+            if (paths[i].contains(probe)) {
+              touched = true;
+              break;
+            }
+          }
+          if (touched) break;
+        }
+        if (touched) {
+          final distSq = (b.center - localPos).distanceSquared;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestSmallId = regions[i].id;
+          }
+        }
+      }
+      if (bestSmallId != null) return bestSmallId;
+    }
+
+    return directIndex >= 0 ? regions[directIndex].id : null;
   }
 
   void _onTapCanvas(Offset localPos, Size canvasSize) {
@@ -328,6 +426,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   void _selectTemplate(int index) {
     SoundEngine.instance.playPop();
     PlayBoxStorage.instance.setInt(_lastPageKey, index);
+    _resetZoom();
     setState(() {
       _templateIndex = index;
       _showGallery = false;
@@ -637,6 +736,10 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                   builder: (context, constraints) {
                     final size =
                         Size(constraints.maxWidth, constraints.maxHeight);
+                    _lastCanvasSize = size;
+                    final isBrush = _tool == _ColoringTool.brush;
+                    final isZoomed = _zoomScale > 1.05;
+
                     return Container(
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -656,27 +759,108 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(21),
-                        child: RepaintBoundary(
-                          key: _canvasKey,
-                          child: GestureDetector(
-                            key: const ValueKey('coloring_canvas'),
-                            behavior: HitTestBehavior.opaque,
-                            onTapUp: (d) => _onTapCanvas(d.localPosition, size),
-                            onPanStart: (d) =>
-                                _onPanStart(d.localPosition, size),
-                            onPanUpdate: (d) =>
-                                _onPanUpdate(d.localPosition, size),
-                            onPanEnd: (_) => _onPanEnd(),
-                            child: CustomPaint(
-                              painter: _ColoringPagePainter(
-                                template: _template,
-                                fills: _art.fills,
-                                strokes: _art.strokes,
-                                stickers: _art.stickers,
+                        child: Stack(
+                          children: [
+                            InteractiveViewer(
+                              transformationController: _transformController,
+                              minScale: 1.0,
+                              maxScale: 4.5,
+                              panEnabled: !isBrush,
+                              scaleEnabled: true,
+                              child: RepaintBoundary(
+                                key: _canvasKey,
+                                child: GestureDetector(
+                                  key: const ValueKey('coloring_canvas'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTapUp: (d) =>
+                                      _onTapCanvas(d.localPosition, size),
+                                  onPanStart: isBrush
+                                      ? (d) => _onPanStart(d.localPosition, size)
+                                      : null,
+                                  onPanUpdate: isBrush
+                                      ? (d) =>
+                                          _onPanUpdate(d.localPosition, size)
+                                      : null,
+                                  onPanEnd: isBrush ? (_) => _onPanEnd() : null,
+                                  child: CustomPaint(
+                                    painter: _ColoringPagePainter(
+                                      template: _template,
+                                      fills: _art.fills,
+                                      strokes: _art.strokes,
+                                      stickers: _art.stickers,
+                                    ),
+                                    size: size,
+                                  ),
+                                ),
                               ),
-                              size: size,
                             ),
-                          ),
+                            // Floating Zoom controls for easy painting of tiny shapes!
+                            Positioned(
+                              right: 8,
+                              top: 8,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.90),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: const Color(0xFFFFC2DC),
+                                    width: 1.5,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.08),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _ZoomMiniBtn(
+                                      key: const ValueKey('zoom_out_btn'),
+                                      icon: Icons.zoom_out_rounded,
+                                      tooltip: 'Zoom ud',
+                                      enabled: isZoomed,
+                                      onTap: () =>
+                                          _setZoomScale(_zoomScale / 1.5),
+                                    ),
+                                    if (isZoomed)
+                                      GestureDetector(
+                                        key: const ValueKey('zoom_reset_btn'),
+                                        onTap: () => _setZoomScale(1.0),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                          ),
+                                          child: Text(
+                                            '${_zoomScale.toStringAsFixed(1)}×',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w900,
+                                              color: Color(0xFFFF4D94),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    _ZoomMiniBtn(
+                                      key: const ValueKey('zoom_in_btn'),
+                                      icon: Icons.zoom_in_rounded,
+                                      tooltip: 'Zoom ind',
+                                      enabled: _zoomScale < 4.4,
+                                      onTap: () =>
+                                          _setZoomScale(_zoomScale * 1.5),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -932,6 +1116,41 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ZoomMiniBtn extends StatelessWidget {
+  const _ZoomMiniBtn({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: enabled ? onTap : null,
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: Icon(
+            icon,
+            size: 20,
+            color: enabled ? AppTheme.ink : Colors.black26,
+          ),
+        ),
+      ),
     );
   }
 }

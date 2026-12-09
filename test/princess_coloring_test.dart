@@ -184,5 +184,56 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'supports zoom in/out/reset controls and forgiving hit-assist on tiny gems',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(600, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        // Reset saved last page to 0 (Balkjole-prinsesse)
+        PlayBoxStorage.instance.setInt('prinsesse_last_page', 0);
+        PlayBoxStorage.instance.setString('prinsesse_page_prinsesse_bal', '');
+
+        await tester.pumpWidget(
+          const MaterialApp(home: PrincessColoringGame()),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap 5px beside tiny crown_gem_l (located at normalized 0.448, 0.162)
+        final canvasFinder = find.byKey(const ValueKey('coloring_canvas'));
+        final rect = tester.getRect(canvasFinder);
+        final nearGem = Offset(
+          rect.left + rect.width * 0.448 - 6,
+          rect.top + rect.height * 0.162,
+        );
+        await tester.tapAt(nearGem);
+        await tester.pumpAndSettle();
+
+        final saved = PlayBoxStorage.instance.getString(
+          'prinsesse_page_prinsesse_bal',
+        );
+        expect(saved, isNotNull);
+        expect(saved, contains('crown_gem_l'));
+
+        // Zoom in twice via + button, fill while zoomed, then reset to 1x
+        await tester.tap(find.byKey(const ValueKey('zoom_in_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('zoom_reset_btn')), findsOneWidget);
+        expect(find.text('1.5×'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('zoom_in_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('2.3×'), findsOneWidget);
+
+        await tester.tapAt(rect.center);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('zoom_reset_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('zoom_reset_btn')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
