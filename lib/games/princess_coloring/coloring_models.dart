@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -92,18 +93,68 @@ class GradientSwatch {
   Color get primaryColor => colors[colors.length ~/ 2];
 }
 
+enum FillPattern {
+  silk('Silke', Icons.water_drop_rounded),
+  glitter('Glimmer', Icons.auto_awesome_rounded),
+  hearts('Hjerter', Icons.favorite_rounded),
+  polka('Prikker', Icons.blur_on_rounded),
+  stripes('Striber', Icons.texture_rounded),
+  stars('Stjerner', Icons.star_rounded),
+  scales('Skæl', Icons.waves_rounded),
+  diamonds('Ruder', Icons.diamond_rounded);
+
+  const FillPattern(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  static FillPattern fromName(String? name) {
+    for (final p in values) {
+      if (p.name == name) return p;
+    }
+    return FillPattern.silk;
+  }
+}
+
 class RegionFill {
   const RegionFill({
     required this.colors,
     this.begin = Alignment.topLeft,
     this.end = Alignment.bottomRight,
-    this.glitter = false,
+    this.pattern = FillPattern.silk,
   });
 
   final List<Color> colors;
   final Alignment begin;
   final Alignment end;
-  final bool glitter;
+  final FillPattern pattern;
+
+  Map<String, Object> toJson() => {
+        'c': colors.map((c) => c.toARGB32()).toList(),
+        'b': [begin.x, begin.y],
+        'e': [end.x, end.y],
+        'p': pattern.name,
+      };
+
+  static RegionFill? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final rawColors = raw['c'];
+    if (rawColors is! List || rawColors.isEmpty) return null;
+    final colors = rawColors.map((e) => Color((e as num).toInt())).toList();
+    final b = raw['b'];
+    final e = raw['e'];
+    final begin = (b is List && b.length == 2)
+        ? Alignment((b[0] as num).toDouble(), (b[1] as num).toDouble())
+        : Alignment.topLeft;
+    final end = (e is List && e.length == 2)
+        ? Alignment((e[0] as num).toDouble(), (e[1] as num).toDouble())
+        : Alignment.bottomRight;
+    return RegionFill(
+      colors: colors,
+      begin: begin,
+      end: end,
+      pattern: FillPattern.fromName(raw['p'] as String?),
+    );
+  }
 }
 
 class ColoringStroke {
@@ -112,7 +163,6 @@ class ColoringStroke {
     required this.colors,
     required this.widthFactor,
     this.regionId,
-    this.glitter = false,
   });
 
   /// Normalized `[0..1, 0..1]` points so strokes scale across screen sizes.
@@ -120,7 +170,41 @@ class ColoringStroke {
   final List<Color> colors;
   final double widthFactor;
   final String? regionId;
-  final bool glitter;
+
+  Map<String, Object?> toJson() => {
+        'pts': points
+            .map((p) => [
+                  double.parse(p.dx.toStringAsFixed(4)),
+                  double.parse(p.dy.toStringAsFixed(4)),
+                ])
+            .toList(),
+        'c': colors.map((c) => c.toARGB32()).toList(),
+        'w': widthFactor,
+        if (regionId != null) 'r': regionId,
+      };
+
+  static ColoringStroke? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final rawPts = raw['pts'];
+    final rawColors = raw['c'];
+    if (rawPts is! List || rawPts.isEmpty || rawColors is! List || rawColors.isEmpty) {
+      return null;
+    }
+    final pts = <Offset>[];
+    for (final p in rawPts) {
+      if (p is List && p.length == 2) {
+        pts.add(Offset((p[0] as num).toDouble(), (p[1] as num).toDouble()));
+      }
+    }
+    if (pts.isEmpty) return null;
+    final colors = rawColors.map((e) => Color((e as num).toInt())).toList();
+    return ColoringStroke(
+      points: pts,
+      colors: colors,
+      widthFactor: (raw['w'] as num?)?.toDouble() ?? 0.022,
+      regionId: raw['r'] as String?,
+    );
+  }
 }
 
 class ColoringSticker {
@@ -133,6 +217,81 @@ class ColoringSticker {
   final Offset normalizedPos;
   final String emoji;
   final double sizeFactor;
+
+  Map<String, Object> toJson() => {
+        'x': double.parse(normalizedPos.dx.toStringAsFixed(4)),
+        'y': double.parse(normalizedPos.dy.toStringAsFixed(4)),
+        'e': emoji,
+        's': sizeFactor,
+      };
+
+  static ColoringSticker? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final x = raw['x'];
+    final y = raw['y'];
+    final emoji = raw['e'];
+    if (x is! num || y is! num || emoji is! String) return null;
+    return ColoringSticker(
+      normalizedPos: Offset(x.toDouble(), y.toDouble()),
+      emoji: emoji,
+      sizeFactor: (raw['s'] as num?)?.toDouble() ?? 0.085,
+    );
+  }
+}
+
+class ColoringPageArtwork {
+  final Map<String, RegionFill> fills = {};
+  final List<ColoringStroke> strokes = [];
+  final List<ColoringSticker> stickers = [];
+  final List<VoidCallback> undoStack = [];
+
+  bool get isEmpty => fills.isEmpty && strokes.isEmpty && stickers.isEmpty;
+
+  String serialize() {
+    return jsonEncode({
+      'v': 1,
+      'fills': {
+        for (final entry in fills.entries) entry.key: entry.value.toJson(),
+      },
+      'strokes': strokes.map((s) => s.toJson()).toList(),
+      'stickers': stickers.map((s) => s.toJson()).toList(),
+    });
+  }
+
+  static ColoringPageArtwork? tryRestore(String raw) {
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return null;
+      final art = ColoringPageArtwork();
+
+      final rawFills = map['fills'];
+      if (rawFills is Map<String, dynamic>) {
+        for (final entry in rawFills.entries) {
+          final f = RegionFill.fromJson(entry.value);
+          if (f != null) art.fills[entry.key] = f;
+        }
+      }
+
+      final rawStrokes = map['strokes'];
+      if (rawStrokes is List) {
+        for (final item in rawStrokes) {
+          final s = ColoringStroke.fromJson(item);
+          if (s != null) art.strokes.add(s);
+        }
+      }
+
+      final rawStickers = map['stickers'];
+      if (rawStickers is List) {
+        for (final item in rawStickers) {
+          final st = ColoringSticker.fromJson(item);
+          if (st != null) art.stickers.add(st);
+        }
+      }
+      return art;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 /// Pure normalized geometry helpers for crafting intricate fairy-tale artwork.

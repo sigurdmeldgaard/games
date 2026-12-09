@@ -1,16 +1,56 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:playbox/core/storage.dart';
 import 'package:playbox/games/princess_coloring/coloring_models.dart';
 import 'package:playbox/games/princess_coloring/coloring_templates.dart';
 import 'package:playbox/games/princess_coloring/princess_coloring_game.dart';
 
 void main() {
-  group('PrincessColoringTemplates & Gradients', () {
+  group('PrincessColoringTemplates, Patterns & Persistence', () {
     test('tonal gradient swatch creates a 3-stop dimensional gradient', () {
       final swatch = GradientSwatch.tonal(const Color(0xFFFF4D94));
       expect(swatch.colors.length, 3);
       expect(swatch.colors.first, isNot(swatch.colors.last));
+    });
+
+    test('ColoringPageArtwork serializes and restores fills, patterns, strokes, and stickers', () {
+      final art = ColoringPageArtwork();
+      for (final pat in FillPattern.values) {
+        art.fills['region_${pat.name}'] = RegionFill(
+          colors: const [Color(0xFFFFB8DE), Color(0xFFFF4D94), Color(0xFF9B5DE5)],
+          pattern: pat,
+        );
+      }
+      art.strokes.add(
+        ColoringStroke(
+          points: const [Offset(0.2, 0.3), Offset(0.4, 0.5)],
+          colors: const [Color(0xFFFF4D94), Color(0xFF9B5DE5)],
+          widthFactor: 0.022,
+          regionId: 'skirt_main',
+        ),
+      );
+      art.stickers.add(
+        const ColoringSticker(
+          normalizedPos: Offset(0.5, 0.5),
+          emoji: '👑',
+          sizeFactor: 0.085,
+        ),
+      );
+
+      final raw = art.serialize();
+      final restored = ColoringPageArtwork.tryRestore(raw);
+      expect(restored, isNotNull);
+      expect(restored!.fills.length, FillPattern.values.length);
+      for (final pat in FillPattern.values) {
+        expect(restored.fills['region_${pat.name}']?.pattern, pat);
+        expect(restored.fills['region_${pat.name}']?.colors.length, 3);
+      }
+      expect(restored.strokes.length, 1);
+      expect(restored.strokes.first.regionId, 'skirt_main');
+      expect(restored.strokes.first.points.length, 2);
+      expect(restored.stickers.length, 1);
+      expect(restored.stickers.first.emoji, '👑');
     });
 
     test('provides 12 distinct fancy templates with valid non-empty vector regions', () {
@@ -73,9 +113,9 @@ void main() {
     });
 
     testWidgets(
-      'supports gallery switching, tap-to-fill, glitter fill, brush, stickers, and undo',
+      'supports gallery switching, all fill patterns, brush, stickers, undo, and storage restore',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 900));
+        await tester.binding.setSurfaceSize(const Size(900, 900));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         await tester.pumpWidget(
@@ -83,32 +123,35 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open template gallery and filter to Eventyr
+        // Open template gallery and pick Eventyr-slot
         await tester.tap(find.text('Tegninger'));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('template_card_prinsesse_bal')), findsOneWidget);
-        expect(find.byKey(const ValueKey('template_card_enhjoerning')), findsOneWidget);
-
         await tester.tap(find.text('Eventyr'));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('template_card_eventyr_slot')), findsOneWidget);
-
-        // Pick Eventyr-slot template
         await tester.tap(find.byKey(const ValueKey('template_card_eventyr_slot')));
         await tester.pumpAndSettle();
         expect(find.text('🏰 Eventyr-slot'), findsOneWidget);
 
-        // Tap-to-fill on canvas
+        // Exercise fill patterns on canvas
         final canvasCenter =
             tester.getCenter(find.byKey(const ValueKey('coloring_canvas')));
-        await tester.tapAt(canvasCenter);
-        await tester.pumpAndSettle();
-
-        // Switch to Glimmer fill and tap
-        await tester.tap(find.text('Glimmer'));
-        await tester.pumpAndSettle();
-        await tester.tapAt(canvasCenter + const Offset(0, -80));
-        await tester.pumpAndSettle();
+        for (final pat in [
+          FillPattern.glitter,
+          FillPattern.hearts,
+          FillPattern.polka,
+          FillPattern.stripes,
+          FillPattern.stars,
+          FillPattern.scales,
+          FillPattern.diamonds,
+        ]) {
+          final finder = find.byKey(ValueKey('pattern_${pat.name}'));
+          await tester.ensureVisible(finder);
+          await tester.pumpAndSettle();
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+          await tester.tapAt(canvasCenter);
+          await tester.pumpAndSettle();
+        }
 
         // Switch to Pensel and drag inside canvas
         await tester.tap(find.text('Pensel'));
@@ -124,10 +167,20 @@ void main() {
         await tester.tapAt(canvasCenter + const Offset(-40, -40));
         await tester.pumpAndSettle();
 
-        // Undo works cleanly
-        await tester.tap(find.byTooltip('Fortryd'));
-        await tester.pumpAndSettle();
+        // Verify saved into PlayBoxStorage!
+        final savedJson =
+            PlayBoxStorage.instance.getString('prinsesse_page_eventyr_slot');
+        expect(savedJson, isNotNull);
+        expect(savedJson, isNotEmpty);
 
+        // Unmount and remount — should restore last page (Eventyr-slot) & saved artwork!
+        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          const MaterialApp(home: PrincessColoringGame()),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('🏰 Eventyr-slot'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

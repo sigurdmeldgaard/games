@@ -20,8 +20,7 @@ class PrincessColoringGame extends StatefulWidget {
 }
 
 enum _ColoringTool {
-  fill('Fyld', Icons.format_color_fill_rounded, Color(0xFFFF66B2)),
-  glitter('Glimmer', Icons.auto_awesome_rounded, Color(0xFF9B5DE5)),
+  fill('Fyld', Icons.format_color_fill_rounded, Color(0xFFFF4D94)),
   brush('Pensel', Icons.brush_rounded, Color(0xFF00BBF9)),
   sticker('Stempler', Icons.star_rounded, Color(0xFFFF9F1C)),
   eraser('Viskelæder', Icons.cleaning_services_rounded, Color(0xFF64748B));
@@ -32,15 +31,10 @@ enum _ColoringTool {
   final Color color;
 }
 
-class _PageArtworkState {
-  final Map<String, RegionFill> fills = {};
-  final List<ColoringStroke> strokes = [];
-  final List<ColoringSticker> stickers = [];
-  final List<VoidCallback> undoStack = [];
-}
-
 class _PrincessColoringGameState extends State<PrincessColoringGame> {
   static const _gameId = 'prinsesse_malebog';
+  static const _lastPageKey = 'prinsesse_last_page';
+  static String _pageStorageKey(String pageId) => 'prinsesse_page_$pageId';
 
   static final List<GradientSwatch> _palette = [
     // 8 magical multi-color fantasy gradients
@@ -81,7 +75,12 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
       isFantasy: true,
     ),
     const GradientSwatch(
-      colors: [Color(0xFFFFFFFF), Color(0xFFCAF0F8), Color(0xFF90E0EF), Color(0xFFA5B4FC)],
+      colors: [
+        Color(0xFFFFFFFF),
+        Color(0xFFCAF0F8),
+        Color(0xFF90E0EF),
+        Color(0xFFA5B4FC),
+      ],
       isFantasy: true,
     ),
     // 18 rich tonal satin gradients
@@ -110,32 +109,65 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   static const _stickers = ['👑', '✨', '💖', '🦋', '🌸', '⭐', '🌈', '💎'];
 
   final GlobalKey _canvasKey = GlobalKey();
-  final Map<String, _PageArtworkState> _artworkByPage = {};
+  final Map<String, ColoringPageArtwork> _artworkByPage = {};
 
   int _templateIndex = 0;
   bool _showGallery = false;
   String _galleryFilter = 'Alle';
 
   _ColoringTool _tool = _ColoringTool.fill;
+  FillPattern _fillPattern = FillPattern.silk;
   int _selectedSwatchIndex = 0;
   String _selectedSticker = _stickers.first;
   double _brushFactor = 0.022;
   ColoringStroke? _activeStroke;
   int _confettiKey = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    _restoreAllProgress();
+  }
+
+  void _restoreAllProgress() {
+    final storage = PlayBoxStorage.instance;
+    final savedPageIdx = storage.getInt(_lastPageKey);
+    if (savedPageIdx >= 0 && savedPageIdx < PrincessColoringTemplates.all.length) {
+      _templateIndex = savedPageIdx;
+    }
+    for (final tpl in PrincessColoringTemplates.all) {
+      final raw = storage.getString(_pageStorageKey(tpl.id));
+      if (raw != null && raw.isNotEmpty) {
+        final restored = ColoringPageArtwork.tryRestore(raw);
+        if (restored != null && !restored.isEmpty) {
+          _artworkByPage[tpl.id] = restored;
+        }
+      }
+    }
+  }
+
+  void _persistCurrentPage() {
+    final storage = PlayBoxStorage.instance;
+    final key = _pageStorageKey(_template.id);
+    if (_art.isEmpty) {
+      storage.setString(key, '');
+    } else {
+      storage.setString(key, _art.serialize());
+    }
+  }
+
   GradientSwatch get _selectedSwatch => _palette[_selectedSwatchIndex];
 
   ColoringPageTemplate get _template =>
       PrincessColoringTemplates.all[_templateIndex];
 
-  _PageArtworkState _stateFor(String pageId) =>
-      _artworkByPage.putIfAbsent(pageId, _PageArtworkState.new);
+  ColoringPageArtwork _stateFor(String pageId) =>
+      _artworkByPage.putIfAbsent(pageId, ColoringPageArtwork.new);
 
-  _PageArtworkState get _art => _stateFor(_template.id);
+  ColoringPageArtwork get _art => _stateFor(_template.id);
 
   String? _hitTestRegion(Offset localPos, Size canvasSize) {
     final regions = _template.regions;
-    // Reverse order so top-most small elements (gems, sash, crown) win first.
     for (var i = regions.length - 1; i >= 0; i--) {
       final path = regions[i].pathBuilder(canvasSize);
       if (path.contains(localPos)) {
@@ -160,12 +192,11 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
         _art.stickers.add(sticker);
         _art.undoStack.add(() => _art.stickers.remove(sticker));
       });
+      _persistCurrentPage();
       return;
     }
 
-    if (_tool == _ColoringTool.fill ||
-        _tool == _ColoringTool.glitter ||
-        _tool == _ColoringTool.eraser) {
+    if (_tool == _ColoringTool.fill || _tool == _ColoringTool.eraser) {
       final regionId = _hitTestRegion(localPos, canvasSize);
       if (regionId == null) return;
 
@@ -177,14 +208,16 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
           _art.fills.remove(regionId);
           _art.undoStack.add(() => _art.fills[regionId] = prevFill);
         });
+        _persistCurrentPage();
       } else {
         final nextFill = RegionFill(
           colors: _selectedSwatch.colors,
           begin: _selectedSwatch.begin,
           end: _selectedSwatch.end,
-          glitter: _tool == _ColoringTool.glitter,
+          pattern: _fillPattern,
         );
-        if (_tool == _ColoringTool.glitter) {
+        if (_fillPattern == FillPattern.glitter ||
+            _fillPattern == FillPattern.stars) {
           SoundEngine.instance.playBonus();
         } else {
           SoundEngine.instance.playPop();
@@ -199,6 +232,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
             }
           });
         });
+        _persistCurrentPage();
       }
     }
   }
@@ -235,7 +269,10 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   }
 
   void _onPanEnd() {
-    _activeStroke = null;
+    if (_activeStroke != null) {
+      _activeStroke = null;
+      _persistCurrentPage();
+    }
   }
 
   void _undo() {
@@ -245,12 +282,11 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
       final undoAction = _art.undoStack.removeLast();
       undoAction();
     });
+    _persistCurrentPage();
   }
 
   void _clearCurrentPage() {
-    if (_art.fills.isEmpty && _art.strokes.isEmpty && _art.stickers.isEmpty) {
-      return;
-    }
+    if (_art.isEmpty) return;
     SoundEngine.instance.playClick();
     setState(() {
       _art.fills.clear();
@@ -258,6 +294,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
       _art.stickers.clear();
       _art.undoStack.clear();
     });
+    _persistCurrentPage();
   }
 
   Future<void> _saveImage() async {
@@ -290,6 +327,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
 
   void _selectTemplate(int index) {
     SoundEngine.instance.playPop();
+    PlayBoxStorage.instance.setInt(_lastPageKey, index);
     setState(() {
       _templateIndex = index;
       _showGallery = false;
@@ -298,9 +336,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
 
   @override
   Widget build(BuildContext context) {
-    final hasArtwork = _art.fills.isNotEmpty ||
-        _art.strokes.isNotEmpty ||
-        _art.stickers.isNotEmpty;
+    final hasArtwork = !_art.isEmpty;
 
     return GameScaffold(
       title: 'Prinsesse-malebog',
@@ -368,7 +404,14 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   }
 
   Widget _buildGalleryView() {
-    const categories = ['Alle', 'Prinsesser', 'Eventyr', 'Dyr & Magi', 'Natur', 'Skatte'];
+    const categories = [
+      'Alle',
+      'Prinsesser',
+      'Eventyr',
+      'Dyr & Magi',
+      'Natur',
+      'Skatte',
+    ];
     final all = PrincessColoringTemplates.all;
     final visibleIndices = <int>[
       for (var i = 0; i < all.length; i++)
@@ -497,7 +540,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   Widget _buildStudioView() {
     return Column(
       children: [
-        // Template switcher + tools bar (wraps cleanly so all tools stay visible)
+        // Template switcher + main tools
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           child: Wrap(
@@ -529,10 +572,13 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      constraints:
+                          const BoxConstraints(minWidth: 32, minHeight: 32),
                       tooltip: 'Forrige tegning',
                       onPressed: () => _selectTemplate(
-                        (_templateIndex - 1 + PrincessColoringTemplates.all.length) %
+                        (_templateIndex -
+                                1 +
+                                PrincessColoringTemplates.all.length) %
                             PrincessColoringTemplates.all.length,
                       ),
                       icon: const Icon(Icons.chevron_left_rounded, size: 20),
@@ -554,7 +600,8 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                      constraints:
+                          const BoxConstraints(minWidth: 32, minHeight: 32),
                       tooltip: 'Næste tegning',
                       onPressed: () => _selectTemplate(
                         (_templateIndex + 1) %
@@ -583,12 +630,13 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
         Expanded(
           child: Center(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
               child: AspectRatio(
                 aspectRatio: 1,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final size = Size(constraints.maxWidth, constraints.maxHeight);
+                    final size =
+                        Size(constraints.maxWidth, constraints.maxHeight);
                     return Container(
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -599,7 +647,8 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFFFF4D94).withValues(alpha: 0.14),
+                            color:
+                                const Color(0xFFFF4D94).withValues(alpha: 0.14),
                             blurRadius: 18,
                             offset: const Offset(0, 8),
                           ),
@@ -613,8 +662,10 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                             key: const ValueKey('coloring_canvas'),
                             behavior: HitTestBehavior.opaque,
                             onTapUp: (d) => _onTapCanvas(d.localPosition, size),
-                            onPanStart: (d) => _onPanStart(d.localPosition, size),
-                            onPanUpdate: (d) => _onPanUpdate(d.localPosition, size),
+                            onPanStart: (d) =>
+                                _onPanStart(d.localPosition, size),
+                            onPanUpdate: (d) =>
+                                _onPanUpdate(d.localPosition, size),
                             onPanEnd: (_) => _onPanEnd(),
                             child: CustomPaint(
                               painter: _ColoringPagePainter(
@@ -635,9 +686,9 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
             ),
           ),
         ),
-        // Bottom royal palette / sticker tray
+        // Bottom tray: Fill Patterns strip (when Fyld is active) + Gradient Palette
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
@@ -649,145 +700,234 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
               ),
             ],
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: _tool == _ColoringTool.sticker
-                      ? Row(
-                          children: _stickers.map((emoji) {
-                            final active = emoji == _selectedSticker;
-                            return GestureDetector(
-                              onTap: () {
-                                SoundEngine.instance.playClick();
-                                setState(() => _selectedSticker = emoji);
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 140),
-                                margin: const EdgeInsets.only(right: 8),
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  color: active
-                                      ? const Color(0xFFFFE5F1)
-                                      : const Color(0xFFF3F4F6),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
+              if (_tool == _ColoringTool.fill) ...[
+                SizedBox(
+                  height: 34,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var idx = 0; idx < FillPattern.values.length; idx++) ...[
+                          if (idx > 0) const SizedBox(width: 6),
+                          Builder(
+                            builder: (context) {
+                              final pat = FillPattern.values[idx];
+                              final active = pat == _fillPattern;
+                              final fgOnActive = _selectedSwatch.primaryColor
+                                          .computeLuminance() >
+                                      0.65
+                                  ? AppTheme.ink
+                                  : Colors.white;
+                              return GestureDetector(
+                                key: ValueKey('pattern_${pat.name}'),
+                                onTap: () {
+                                  SoundEngine.instance.playClick();
+                                  setState(() => _fillPattern = pat);
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 140),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    gradient: active
+                                        ? LinearGradient(
+                                            colors: _selectedSwatch.colors,
+                                          )
+                                        : null,
                                     color: active
-                                        ? const Color(0xFFFF4D94)
-                                        : Colors.transparent,
-                                    width: 2.5,
+                                        ? null
+                                        : const Color(0xFFF6F1F8),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: active
+                                          ? AppTheme.ink
+                                          : Colors.black.withValues(alpha: 0.08),
+                                      width: active ? 2 : 1,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        pat.icon,
+                                        size: 15,
+                                        color: active
+                                            ? fgOnActive
+                                            : const Color(0xFF9B5DE5),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        pat.label,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 12,
+                                          color: active
+                                              ? fgOnActive
+                                              : AppTheme.ink,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                child: Center(
-                                  child: Text(
-                                    emoji,
-                                    style: const TextStyle(fontSize: 24),
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        )
-                      : Row(
-                          children: List.generate(_palette.length, (i) {
-                            final swatch = _palette[i];
-                            final active = i == _selectedSwatchIndex &&
-                                _tool != _ColoringTool.eraser;
-                            final primary = swatch.primaryColor;
-                            return GestureDetector(
-                              key: ValueKey('swatch_$i'),
-                              onTap: () {
-                                SoundEngine.instance.playClick();
-                                setState(() {
-                                  _selectedSwatchIndex = i;
-                                  if (_tool == _ColoringTool.eraser) {
-                                    _tool = _ColoringTool.fill;
-                                  }
-                                });
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 140),
-                                margin: const EdgeInsets.only(right: 8),
-                                width: active ? 42 : 35,
-                                height: active ? 42 : 35,
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: swatch.begin,
-                                    end: swatch.end,
-                                    colors: swatch.colors,
-                                  ),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: active
-                                        ? AppTheme.ink
-                                        : (swatch.isFantasy
-                                            ? const Color(0xFFFFD166)
-                                            : Colors.black26),
-                                    width: active
-                                        ? 3.5
-                                        : (swatch.isFantasy ? 2.2 : 1.5),
-                                  ),
-                                  boxShadow: active
-                                      ? [
-                                          BoxShadow(
-                                            color: primary.withValues(alpha: 0.45),
-                                            blurRadius: 8,
-                                            offset: const Offset(0, 2),
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                                child: (_tool == _ColoringTool.glitter && active) ||
-                                        swatch.isFantasy
-                                    ? Icon(
-                                        Icons.auto_awesome_rounded,
-                                        size: active ? 18 : 14,
-                                        color: primary.computeLuminance() > 0.68
-                                            ? AppTheme.ink.withValues(alpha: 0.75)
-                                            : Colors.white.withValues(alpha: 0.92),
-                                      )
-                                    : null,
-                              ),
-                            );
-                          }),
-                        ),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              if (_tool == _ColoringTool.brush) ...[
-                const SizedBox(width: 8),
-                for (final factor in [0.012, 0.022, 0.038])
-                  GestureDetector(
-                    onTap: () {
-                      SoundEngine.instance.playClick();
-                      setState(() => _brushFactor = factor);
-                    },
-                    child: Container(
-                      margin: const EdgeInsets.only(left: 5),
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: _brushFactor == factor
-                            ? AppTheme.ink
-                            : const Color(0xFFF3F4F6),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Center(
+                const SizedBox(height: 8),
+              ],
+              Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: _tool == _ColoringTool.sticker
+                          ? Row(
+                              children: _stickers.map((emoji) {
+                                final active = emoji == _selectedSticker;
+                                return GestureDetector(
+                                  onTap: () {
+                                    SoundEngine.instance.playClick();
+                                    setState(() => _selectedSticker = emoji);
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 140),
+                                    margin: const EdgeInsets.only(right: 8),
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? const Color(0xFFFFE5F1)
+                                          : const Color(0xFFF3F4F6),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: active
+                                            ? const Color(0xFFFF4D94)
+                                            : Colors.transparent,
+                                        width: 2.5,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        emoji,
+                                        style: const TextStyle(fontSize: 24),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            )
+                          : Row(
+                              children: List.generate(_palette.length, (i) {
+                                final swatch = _palette[i];
+                                final active = i == _selectedSwatchIndex &&
+                                    _tool != _ColoringTool.eraser;
+                                final primary = swatch.primaryColor;
+                                return GestureDetector(
+                                  key: ValueKey('swatch_$i'),
+                                  onTap: () {
+                                    SoundEngine.instance.playClick();
+                                    setState(() {
+                                      _selectedSwatchIndex = i;
+                                      if (_tool == _ColoringTool.eraser) {
+                                        _tool = _ColoringTool.fill;
+                                      }
+                                    });
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 140),
+                                    margin: const EdgeInsets.only(right: 8),
+                                    width: active ? 42 : 35,
+                                    height: active ? 42 : 35,
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: swatch.begin,
+                                        end: swatch.end,
+                                        colors: swatch.colors,
+                                      ),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: active
+                                            ? AppTheme.ink
+                                            : (swatch.isFantasy
+                                                ? const Color(0xFFFFD166)
+                                                : Colors.black26),
+                                        width: active
+                                            ? 3.5
+                                            : (swatch.isFantasy ? 2.2 : 1.5),
+                                      ),
+                                      boxShadow: active
+                                          ? [
+                                              BoxShadow(
+                                                color: primary
+                                                    .withValues(alpha: 0.45),
+                                                blurRadius: 8,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: swatch.isFantasy
+                                        ? Icon(
+                                            Icons.auto_awesome_rounded,
+                                            size: active ? 18 : 14,
+                                            color: primary.computeLuminance() >
+                                                    0.68
+                                                ? AppTheme.ink
+                                                    .withValues(alpha: 0.75)
+                                                : Colors.white
+                                                    .withValues(alpha: 0.92),
+                                          )
+                                        : null,
+                                  ),
+                                );
+                              }),
+                            ),
+                    ),
+                  ),
+                  if (_tool == _ColoringTool.brush) ...[
+                    const SizedBox(width: 8),
+                    for (final factor in [0.012, 0.022, 0.038])
+                      GestureDetector(
+                        onTap: () {
+                          SoundEngine.instance.playClick();
+                          setState(() => _brushFactor = factor);
+                        },
                         child: Container(
-                          width: (factor * 460).clamp(6, 18),
-                          height: (factor * 460).clamp(6, 18),
+                          margin: const EdgeInsets.only(left: 5),
+                          width: 34,
+                          height: 34,
                           decoration: BoxDecoration(
                             color: _brushFactor == factor
-                                ? Colors.white
-                                : AppTheme.ink,
+                                ? AppTheme.ink
+                                : const Color(0xFFF3F4F6),
                             shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: (factor * 460).clamp(6, 18),
+                              height: (factor * 460).clamp(6, 18),
+                              decoration: BoxDecoration(
+                                color: _brushFactor == factor
+                                    ? Colors.white
+                                    : AppTheme.ink,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-              ],
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -817,7 +957,7 @@ class _ModePill extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? color : Colors.white,
           borderRadius: BorderRadius.circular(14),
@@ -869,10 +1009,8 @@ class _ColoringPagePainter extends CustomPainter {
     final scaleFactor = (size.shortestSide / 420.0).clamp(0.45, 1.5);
     const inkColor = Color(0xFF2B2D42);
 
-    // 1. Base white paper
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
 
-    // Group stay-inside-the-lines brush strokes by target regionId
     final strokesByRegion = <String, List<ColoringStroke>>{};
     final freeStrokes = <ColoringStroke>[];
     for (final s in strokes) {
@@ -883,8 +1021,6 @@ class _ColoringPagePainter extends CustomPainter {
       }
     }
 
-    // 2. Layered back-to-front regions: silky gradient fill -> sheen ->
-    // optional glitter -> clipped brush strokes -> crisp ink outline.
     for (final region in template.regions) {
       final path = region.pathBuilder(size);
       final fill = fills[region.id];
@@ -906,7 +1042,7 @@ class _ColoringPagePainter extends CustomPainter {
             ).createShader(safeBounds),
         );
 
-        // Soft satin top-left radial sheen for dimensional storybook depth
+        // Soft satin radial sheen + optional fun fill pattern clipped inside!
         canvas.save();
         canvas.clipPath(path);
         canvas.drawRect(
@@ -916,13 +1052,14 @@ class _ColoringPagePainter extends CustomPainter {
               center: const Alignment(-0.55, -0.55),
               radius: 1.05,
               colors: [
-                Colors.white.withValues(alpha: 0.24),
+                Colors.white.withValues(alpha: 0.22),
                 Colors.white.withValues(alpha: 0.0),
               ],
             ).createShader(safeBounds),
         );
-        if (fill.glitter) {
-          _paintGlitterSparkles(canvas, safeBounds, region.id.hashCode);
+
+        if (fill.pattern != FillPattern.silk) {
+          _paintPattern(canvas, safeBounds, fill, region.id.hashCode, scaleFactor);
         }
         canvas.restore();
       } else {
@@ -952,12 +1089,10 @@ class _ColoringPagePainter extends CustomPainter {
       }
     }
 
-    // 3. Any unclipped fallback strokes
     for (final s in freeStrokes) {
       _paintStroke(canvas, size, s);
     }
 
-    // 4. Facial features & storybook detail ink lines on top
     for (final d in template.details) {
       final path = d.pathBuilder(size);
       canvas.drawPath(
@@ -971,7 +1106,6 @@ class _ColoringPagePainter extends CustomPainter {
       );
     }
 
-    // 5. Stickers on top
     for (final st in stickers) {
       final pos = Offset(
         st.normalizedPos.dx * size.width,
@@ -985,6 +1119,189 @@ class _ColoringPagePainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, pos - Offset(tp.width / 2, tp.height / 2));
+    }
+  }
+
+  void _paintPattern(
+    Canvas canvas,
+    Rect bounds,
+    RegionFill fill,
+    int seed,
+    double scaleFactor,
+  ) {
+    final avgLum = fill.colors
+            .map((c) => c.computeLuminance())
+            .reduce((a, b) => a + b) /
+        fill.colors.length;
+    final isVeryLight = avgLum > 0.78;
+    final mainColor = isVeryLight
+        ? const Color(0xFF9B5DE5).withValues(alpha: 0.28)
+        : Colors.white.withValues(alpha: 0.40);
+    final accentColor = isVeryLight
+        ? const Color(0xFFFF4D94).withValues(alpha: 0.30)
+        : const Color(0xFFFFF3B0).withValues(alpha: 0.55);
+
+    final unit = (isThumbnail ? 11.0 : 22.0) * scaleFactor.clamp(0.6, 1.3);
+
+    switch (fill.pattern) {
+      case FillPattern.silk:
+        return;
+
+      case FillPattern.glitter:
+        final rng = math.Random(seed);
+        final area = bounds.width * bounds.height;
+        final count = (area / 480).round().clamp(8, isThumbnail ? 16 : 48);
+        final whiteSparkle = Paint()..color = Colors.white.withValues(alpha: 0.88);
+        final goldSparkle = Paint()..color = const Color(0xFFFFF3B0).withValues(alpha: 0.92);
+        for (var i = 0; i < count; i++) {
+          final x = bounds.left + rng.nextDouble() * bounds.width;
+          final y = bounds.top + rng.nextDouble() * bounds.height;
+          final r = (1.6 + rng.nextDouble() * 3.0) * (isThumbnail ? 0.55 : 1.0);
+          if (i % 3 == 0) {
+            final star = Path()
+              ..moveTo(x, y - r * 2.0)
+              ..lineTo(x + r * 0.55, y - r * 0.55)
+              ..lineTo(x + r * 2.0, y)
+              ..lineTo(x + r * 0.55, y + r * 0.55)
+              ..lineTo(x, y + r * 2.0)
+              ..lineTo(x - r * 0.55, y + r * 0.55)
+              ..lineTo(x - r * 2.0, y)
+              ..lineTo(x - r * 0.55, y - r * 0.55)
+              ..close();
+            canvas.drawPath(star, i % 6 == 0 ? goldSparkle : whiteSparkle);
+          } else {
+            canvas.drawCircle(Offset(x, y), r * 0.65, whiteSparkle);
+          }
+        }
+
+      case FillPattern.polka:
+        final p1 = Paint()..color = mainColor;
+        final p2 = Paint()..color = accentColor;
+        final step = unit * 1.15;
+        var row = 0;
+        for (var y = bounds.top - step; y <= bounds.bottom + step; y += step * 0.88) {
+          final offsetX = row.isOdd ? step * 0.5 : 0.0;
+          var col = 0;
+          for (var x = bounds.left - step; x <= bounds.right + step; x += step) {
+            final big = (row + col).isEven;
+            canvas.drawCircle(
+              Offset(x + offsetX, y),
+              big ? step * 0.24 : step * 0.14,
+              big ? p1 : p2,
+            );
+            col++;
+          }
+          row++;
+        }
+
+      case FillPattern.hearts:
+        final p1 = Paint()..color = mainColor;
+        final p2 = Paint()..color = accentColor;
+        final step = unit * 1.35;
+        final hr = step * 0.27;
+        var row = 0;
+        for (var y = bounds.top - step; y <= bounds.bottom + step; y += step * 0.92) {
+          final offsetX = row.isOdd ? step * 0.5 : 0.0;
+          var col = 0;
+          for (var x = bounds.left - step; x <= bounds.right + step; x += step) {
+            final cx = x + offsetX;
+            final hp = Path()
+              ..moveTo(cx, y + hr * 0.9)
+              ..cubicTo(cx - hr * 1.2, y + hr * 0.2, cx - hr * 1.1, y - hr * 0.8, cx, y - hr * 0.25)
+              ..cubicTo(cx + hr * 1.1, y - hr * 0.8, cx + hr * 1.2, y + hr * 0.2, cx, y + hr * 0.9)
+              ..close();
+            canvas.drawPath(hp, (row + col).isEven ? p1 : p2);
+            col++;
+          }
+          row++;
+        }
+
+      case FillPattern.stripes:
+        final stripeW = unit * 0.42;
+        final step = unit * 1.1;
+        final paint = Paint()
+          ..color = mainColor
+          ..strokeWidth = stripeW
+          ..style = PaintingStyle.stroke;
+        final diag = bounds.width + bounds.height;
+        for (var d = -bounds.height; d <= diag; d += step) {
+          canvas.drawLine(
+            Offset(bounds.left + d, bounds.top - stripeW),
+            Offset(bounds.left + d - bounds.height, bounds.bottom + stripeW),
+            paint,
+          );
+        }
+
+      case FillPattern.stars:
+        final p1 = Paint()..color = accentColor;
+        final p2 = Paint()..color = mainColor;
+        final step = unit * 1.45;
+        final rOut = step * 0.28;
+        final rIn = rOut * 0.44;
+        var row = 0;
+        for (var y = bounds.top - step; y <= bounds.bottom + step; y += step * 0.92) {
+          final offsetX = row.isOdd ? step * 0.5 : 0.0;
+          var col = 0;
+          for (var x = bounds.left - step; x <= bounds.right + step; x += step) {
+            final cx = x + offsetX;
+            final sp = Path();
+            for (var k = 0; k < 10; k++) {
+              final rad = k.isEven ? rOut : rIn;
+              final a = -math.pi / 2 + k * math.pi / 5;
+              final px = cx + math.cos(a) * rad;
+              final py = y + math.sin(a) * rad;
+              if (k == 0) {
+                sp.moveTo(px, py);
+              } else {
+                sp.lineTo(px, py);
+              }
+            }
+            sp.close();
+            canvas.drawPath(sp, (row + col).isEven ? p1 : p2);
+            col++;
+          }
+          row++;
+        }
+
+      case FillPattern.scales:
+        final step = unit * 1.05;
+        final r = step * 0.52;
+        final arcStroke = Paint()
+          ..color = mainColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (isThumbnail ? 1.3 : 2.1) * scaleFactor;
+        final sheenPaint = Paint()..color = accentColor.withValues(alpha: 0.22);
+        var row = 0;
+        for (var y = bounds.top - r; y <= bounds.bottom + r * 2; y += r * 0.85) {
+          final offsetX = row.isOdd ? step * 0.5 : 0.0;
+          for (var x = bounds.left - step; x <= bounds.right + step; x += step) {
+            final rect = Rect.fromCircle(center: Offset(x + offsetX, y), radius: r);
+            canvas.drawArc(rect, 0.15, math.pi - 0.30, false, sheenPaint);
+            canvas.drawArc(rect, 0.1, math.pi - 0.2, false, arcStroke);
+          }
+          row++;
+        }
+
+      case FillPattern.diamonds:
+        final step = unit * 1.25;
+        final half = step * 0.5;
+        final linePaint = Paint()
+          ..color = mainColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (isThumbnail ? 1.1 : 1.7) * scaleFactor;
+        final dotPaint = Paint()..color = accentColor;
+        for (var y = bounds.top - step; y <= bounds.bottom + step; y += step) {
+          for (var x = bounds.left - step; x <= bounds.right + step; x += step) {
+            final p = Path()
+              ..moveTo(x, y - half)
+              ..lineTo(x + half, y)
+              ..lineTo(x, y + half)
+              ..lineTo(x - half, y)
+              ..close();
+            canvas.drawPath(p, linePaint);
+            canvas.drawCircle(Offset(x, y - half), step * 0.07, dotPaint);
+          }
+        }
     }
   }
 
@@ -1022,36 +1339,6 @@ class _ColoringPagePainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke,
     );
-  }
-
-  void _paintGlitterSparkles(Canvas canvas, Rect bounds, int seed) {
-    final rng = math.Random(seed);
-    final area = bounds.width * bounds.height;
-    final count = (area / 520).round().clamp(6, isThumbnail ? 14 : 42);
-    final dotPaint = Paint()..color = Colors.white.withValues(alpha: 0.85);
-    final goldPaint = Paint()..color = const Color(0xFFFFF3B0).withValues(alpha: 0.9);
-
-    for (var i = 0; i < count; i++) {
-      final x = bounds.left + rng.nextDouble() * bounds.width;
-      final y = bounds.top + rng.nextDouble() * bounds.height;
-      final r = (1.5 + rng.nextDouble() * 3.0) * (isThumbnail ? 0.6 : 1.0);
-      if (i % 3 == 0) {
-        // Tiny 4-point diamond sparkle
-        final star = Path()
-          ..moveTo(x, y - r * 1.9)
-          ..lineTo(x + r * 0.55, y - r * 0.55)
-          ..lineTo(x + r * 1.9, y)
-          ..lineTo(x + r * 0.55, y + r * 0.55)
-          ..lineTo(x, y + r * 1.9)
-          ..lineTo(x - r * 0.55, y + r * 0.55)
-          ..lineTo(x - r * 1.9, y)
-          ..lineTo(x - r * 0.55, y - r * 0.55)
-          ..close();
-        canvas.drawPath(star, i % 6 == 0 ? goldPaint : dotPaint);
-      } else {
-        canvas.drawCircle(Offset(x, y), r * 0.65, dotPaint);
-      }
-    }
   }
 
   @override
