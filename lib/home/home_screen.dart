@@ -80,27 +80,14 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             const SizedBox(width: 14),
                             const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'SpilleKassen',
-                                    style: TextStyle(
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: -0.6,
-                                      color: AppTheme.ink,
-                                    ),
-                                  ),
-                                  Text(
-                                    'Reklamefri offline spil • Vælg et spil!',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppTheme.mutedInk,
-                                    ),
-                                  ),
-                                ],
+                              child: Text(
+                                'SpilleKassen',
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.6,
+                                  color: AppTheme.ink,
+                                ),
                               ),
                             ),
                             // Total stars pill
