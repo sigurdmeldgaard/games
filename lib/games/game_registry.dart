@@ -7,6 +7,7 @@ import 'math_rockets/math_rockets_game.dart';
 import 'maze/maze_game.dart';
 import 'memory_match/memory_match_game.dart';
 import 'music_pad/music_pad_game.dart';
+import 'princess_coloring/princess_coloring_game.dart';
 import 'snake/snake_game.dart';
 import 'woodoku/woodoku_game.dart';
 import 'word_scramble/word_scramble_game.dart';
@@ -82,6 +83,16 @@ class GameRegistry {
       gradient: const [Color(0xFFFF9F1C), Color(0xFFFF7B00)],
       ageLabel: '3 til 9 bogstaver',
       builder: (_) => const WordScrambleGame(),
+    ),
+    GameDefinition(
+      id: 'prinsesse_malebog',
+      title: 'Prinsesse-malebog',
+      subtitle: '12 eventyrtegninger med fyld, glimmer og stempler',
+      emoji: '👸',
+      category: GameCategory.creative,
+      gradient: const [Color(0xFFFF4D94), Color(0xFF9B5DE5)],
+      ageLabel: 'Alle aldre',
+      builder: (_) => const PrincessColoringGame(),
     ),
     GameDefinition(
       id: 'doodle_studio',
