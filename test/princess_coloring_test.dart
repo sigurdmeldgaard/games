@@ -1,12 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:playbox/games/princess_coloring/coloring_models.dart';
 import 'package:playbox/games/princess_coloring/coloring_templates.dart';
 import 'package:playbox/games/princess_coloring/princess_coloring_game.dart';
 
 void main() {
-  group('PrincessColoringTemplates', () {
-    test('provides 12 distinct templates with valid non-empty vector regions', () {
+  group('PrincessColoringTemplates & Gradients', () {
+    test('tonal gradient swatch creates a 3-stop dimensional gradient', () {
+      final swatch = GradientSwatch.tonal(const Color(0xFFFF4D94));
+      expect(swatch.colors.length, 3);
+      expect(swatch.colors.first, isNot(swatch.colors.last));
+    });
+
+    test('provides 12 distinct fancy templates with valid non-empty vector regions', () {
       final all = PrincessColoringTemplates.all;
       expect(all.length, 12);
 
@@ -14,7 +21,7 @@ void main() {
       for (final tpl in all) {
         expect(ids.add(tpl.id), isTrue, reason: 'Duplicate template ${tpl.id}');
         expect(tpl.title, isNotEmpty);
-        expect(tpl.regions.length, greaterThanOrEqualTo(12));
+        expect(tpl.regions.length, greaterThanOrEqualTo(18));
 
         final regionIds = <String>{};
         for (final region in tpl.regions) {

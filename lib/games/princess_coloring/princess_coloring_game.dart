@@ -42,27 +42,69 @@ class _PageArtworkState {
 class _PrincessColoringGameState extends State<PrincessColoringGame> {
   static const _gameId = 'prinsesse_malebog';
 
-  static const _palette = [
-    Color(0xFFFF4D94), // Royal pink
-    Color(0xFFFF85B3), // Pastel pink
-    Color(0xFFE63946), // Ruby red
-    Color(0xFFFF7B54), // Coral peach
-    Color(0xFFFFD166), // Crown gold
-    Color(0xFFFFF3B0), // Soft lemon
-    Color(0xFF06D6A0), // Mint magic
-    Color(0xFF2EC4B6), // Mermaid teal
-    Color(0xFF4CC9F0), // Sky blue
-    Color(0xFF3A86FF), // Royal blue
-    Color(0xFFC77DFF), // Lavender
-    Color(0xFF7B2CBF), // Fairy purple
-    Color(0xFFFF66C4), // Magenta
-    Color(0xFFFFDBB5), // Light skin
-    Color(0xFFE0AC69), // Medium skin
-    Color(0xFF8D5524), // Deep skin / chestnut hair
-    Color(0xFF5C3A21), // Dark brown hair
-    Color(0xFF94A3B8), // Silver
-    Color(0xFF2B2D42), // Midnight ink
-    Color(0xFFFFFFFF), // Snow white
+  static final List<GradientSwatch> _palette = [
+    // 8 magical multi-color fantasy gradients
+    const GradientSwatch(
+      colors: [Color(0xFFFFB8DE), Color(0xFFFF4D94), Color(0xFF9B5DE5)],
+      isFantasy: true,
+    ),
+    const GradientSwatch(
+      colors: [Color(0xFFFFE66D), Color(0xFFFF7B54), Color(0xFFFF3D7F)],
+      isFantasy: true,
+    ),
+    const GradientSwatch(
+      colors: [Color(0xFF80FFDB), Color(0xFF00BBF9), Color(0xFF4361EE)],
+      isFantasy: true,
+    ),
+    const GradientSwatch(
+      colors: [
+        Color(0xFFFF595E),
+        Color(0xFFFFCA3A),
+        Color(0xFF06D6A0),
+        Color(0xFF4CC9F0),
+        Color(0xFFC77DFF),
+      ],
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      isFantasy: true,
+    ),
+    const GradientSwatch(
+      colors: [Color(0xFF4CC9F0), Color(0xFF4361EE), Color(0xFF3A0CA3)],
+      isFantasy: true,
+    ),
+    const GradientSwatch(
+      colors: [Color(0xFFFFF8C9), Color(0xFFFFD166), Color(0xFFD9820B)],
+      isFantasy: true,
+    ),
+    const GradientSwatch(
+      colors: [Color(0xFFC7F9CC), Color(0xFF06D6A0), Color(0xFF0A9396)],
+      isFantasy: true,
+    ),
+    const GradientSwatch(
+      colors: [Color(0xFFFFFFFF), Color(0xFFCAF0F8), Color(0xFF90E0EF), Color(0xFFA5B4FC)],
+      isFantasy: true,
+    ),
+    // 18 rich tonal satin gradients
+    GradientSwatch.tonal(const Color(0xFFFF4D94)), // Royal pink
+    GradientSwatch.tonal(const Color(0xFFFF8EC4)), // Pastel rose
+    GradientSwatch.tonal(const Color(0xFFE63946)), // Ruby red
+    GradientSwatch.tonal(const Color(0xFFFF7B54)), // Coral peach
+    GradientSwatch.tonal(const Color(0xFFFFD166)), // Crown gold
+    GradientSwatch.tonal(const Color(0xFF8AC926)), // Meadow green
+    GradientSwatch.tonal(const Color(0xFF06D6A0)), // Mint magic
+    GradientSwatch.tonal(const Color(0xFF2EC4B6)), // Mermaid teal
+    GradientSwatch.tonal(const Color(0xFF4CC9F0)), // Sky blue
+    GradientSwatch.tonal(const Color(0xFF3A86FF)), // Royal blue
+    GradientSwatch.tonal(const Color(0xFFC77DFF)), // Lavender
+    GradientSwatch.tonal(const Color(0xFF7B2CBF)), // Fairy purple
+    GradientSwatch.tonal(const Color(0xFFFFDBB5)), // Light skin
+    GradientSwatch.tonal(const Color(0xFFE0AC69)), // Warm medium skin
+    GradientSwatch.tonal(const Color(0xFF9E6235)), // Deep skin / chestnut
+    GradientSwatch.tonal(const Color(0xFF5C3A21)), // Dark chocolate hair
+    GradientSwatch.tonal(const Color(0xFF94A3B8)), // Silver
+    const GradientSwatch(
+      colors: [Color(0xFFFFFFFF), Color(0xFFF8FAFC), Color(0xFFE2E8F0)],
+    ), // Pearl white
   ];
 
   static const _stickers = ['👑', '✨', '💖', '🦋', '🌸', '⭐', '🌈', '💎'];
@@ -75,11 +117,13 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   String _galleryFilter = 'Alle';
 
   _ColoringTool _tool = _ColoringTool.fill;
-  Color _selectedColor = _palette.first;
+  int _selectedSwatchIndex = 0;
   String _selectedSticker = _stickers.first;
   double _brushFactor = 0.022;
   ColoringStroke? _activeStroke;
   int _confettiKey = 0;
+
+  GradientSwatch get _selectedSwatch => _palette[_selectedSwatchIndex];
 
   ColoringPageTemplate get _template =>
       PrincessColoringTemplates.all[_templateIndex];
@@ -135,7 +179,9 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
         });
       } else {
         final nextFill = RegionFill(
-          color: _selectedColor,
+          colors: _selectedSwatch.colors,
+          begin: _selectedSwatch.begin,
+          end: _selectedSwatch.end,
           glitter: _tool == _ColoringTool.glitter,
         );
         if (_tool == _ColoringTool.glitter) {
@@ -166,7 +212,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
     );
     final stroke = ColoringStroke(
       points: [pt],
-      color: _selectedColor,
+      colors: _selectedSwatch.colors,
       widthFactor: _brushFactor,
       regionId: regionId,
     );
@@ -645,14 +691,17 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                           }).toList(),
                         )
                       : Row(
-                          children: _palette.map((c) {
-                            final active = c == _selectedColor &&
+                          children: List.generate(_palette.length, (i) {
+                            final swatch = _palette[i];
+                            final active = i == _selectedSwatchIndex &&
                                 _tool != _ColoringTool.eraser;
+                            final primary = swatch.primaryColor;
                             return GestureDetector(
+                              key: ValueKey('swatch_$i'),
                               onTap: () {
                                 SoundEngine.instance.playClick();
                                 setState(() {
-                                  _selectedColor = c;
+                                  _selectedSwatchIndex = i;
                                   if (_tool == _ColoringTool.eraser) {
                                     _tool = _ColoringTool.fill;
                                   }
@@ -661,39 +710,48 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 140),
                                 margin: const EdgeInsets.only(right: 8),
-                                width: active ? 42 : 34,
-                                height: active ? 42 : 34,
+                                width: active ? 42 : 35,
+                                height: active ? 42 : 35,
                                 decoration: BoxDecoration(
-                                  color: c,
+                                  gradient: LinearGradient(
+                                    begin: swatch.begin,
+                                    end: swatch.end,
+                                    colors: swatch.colors,
+                                  ),
                                   shape: BoxShape.circle,
                                   border: Border.all(
                                     color: active
                                         ? AppTheme.ink
-                                        : Colors.black26,
-                                    width: active ? 3.5 : 1.5,
+                                        : (swatch.isFantasy
+                                            ? const Color(0xFFFFD166)
+                                            : Colors.black26),
+                                    width: active
+                                        ? 3.5
+                                        : (swatch.isFantasy ? 2.2 : 1.5),
                                   ),
                                   boxShadow: active
                                       ? [
                                           BoxShadow(
-                                            color: c.withValues(alpha: 0.45),
+                                            color: primary.withValues(alpha: 0.45),
                                             blurRadius: 8,
                                             offset: const Offset(0, 2),
                                           ),
                                         ]
                                       : null,
                                 ),
-                                child: _tool == _ColoringTool.glitter && active
+                                child: (_tool == _ColoringTool.glitter && active) ||
+                                        swatch.isFantasy
                                     ? Icon(
                                         Icons.auto_awesome_rounded,
-                                        size: 18,
-                                        color: c.computeLuminance() > 0.6
-                                            ? AppTheme.ink
-                                            : Colors.white,
+                                        size: active ? 18 : 14,
+                                        color: primary.computeLuminance() > 0.68
+                                            ? AppTheme.ink.withValues(alpha: 0.75)
+                                            : Colors.white.withValues(alpha: 0.92),
                                       )
                                     : null,
                               ),
                             );
-                          }).toList(),
+                          }),
                         ),
                 ),
               ),
@@ -825,33 +883,50 @@ class _ColoringPagePainter extends CustomPainter {
       }
     }
 
-    // 2. Layered back-to-front regions: fill -> clipped strokes -> crisp ink outline.
-    // This guarantees zero x-ray overlap outlines AND keeps brush strokes neatly
-    // inside the lines!
+    // 2. Layered back-to-front regions: silky gradient fill -> sheen ->
+    // optional glitter -> clipped brush strokes -> crisp ink outline.
     for (final region in template.regions) {
       final path = region.pathBuilder(size);
       final fill = fills[region.id];
-      final color = fill?.color ?? region.defaultColor;
 
-      if (fill != null && fill.glitter) {
+      if (fill != null) {
         final bounds = path.getBounds();
-        final lighter = Color.lerp(color, Colors.white, 0.35)!;
-        final deeper = Color.lerp(color, Colors.black, 0.12)!;
+        final safeBounds = bounds.width > 0 && bounds.height > 0
+            ? bounds
+            : (Offset.zero & size);
+
+        // Rich multi-stop gradient flood fill
         canvas.drawPath(
           path,
           Paint()
             ..shader = LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [lighter, color, deeper],
-            ).createShader(bounds),
+              begin: fill.begin,
+              end: fill.end,
+              colors: fill.colors,
+            ).createShader(safeBounds),
         );
+
+        // Soft satin top-left radial sheen for dimensional storybook depth
         canvas.save();
         canvas.clipPath(path);
-        _paintGlitterSparkles(canvas, bounds, region.id.hashCode);
+        canvas.drawRect(
+          safeBounds,
+          Paint()
+            ..shader = RadialGradient(
+              center: const Alignment(-0.55, -0.55),
+              radius: 1.05,
+              colors: [
+                Colors.white.withValues(alpha: 0.24),
+                Colors.white.withValues(alpha: 0.0),
+              ],
+            ).createShader(safeBounds),
+        );
+        if (fill.glitter) {
+          _paintGlitterSparkles(canvas, safeBounds, region.id.hashCode);
+        }
         canvas.restore();
       } else {
-        canvas.drawPath(path, Paint()..color = color);
+        canvas.drawPath(path, Paint()..color = region.defaultColor);
       }
 
       final regionStrokes = strokesByRegion[region.id];
@@ -888,7 +963,7 @@ class _ColoringPagePainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = inkColor
+          ..color = d.color ?? inkColor
           ..style = d.filled ? PaintingStyle.fill : PaintingStyle.stroke
           ..strokeWidth = d.strokeWidth * scaleFactor
           ..strokeCap = StrokeCap.round
@@ -916,11 +991,18 @@ class _ColoringPagePainter extends CustomPainter {
   void _paintStroke(Canvas canvas, Size size, ColoringStroke s) {
     if (s.points.isEmpty) return;
     final strokeW = s.widthFactor * size.shortestSide;
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: s.colors,
+      ).createShader(Offset.zero & size);
+
     if (s.points.length == 1) {
       canvas.drawCircle(
         Offset(s.points.first.dx * size.width, s.points.first.dy * size.height),
         strokeW * 0.5,
-        Paint()..color = s.color,
+        paint,
       );
       return;
     }
@@ -934,8 +1016,7 @@ class _ColoringPagePainter extends CustomPainter {
     }
     canvas.drawPath(
       p,
-      Paint()
-        ..color = s.color
+      paint
         ..strokeWidth = strokeW
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
