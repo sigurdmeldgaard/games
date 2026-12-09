@@ -22,6 +22,61 @@ class SnakeGame extends StatefulWidget {
 
 enum _Dir { up, down, left, right }
 
+enum _BonusKind {
+  strawberry('🍓', 'Jordbær', 25, Color(0xFFFF4D6D), 9.0, 0),
+  cupcake('🧁', 'Cupcake', 30, Color(0xFFFF85A1), 9.0, 1),
+  watermelon('🍉', 'Vandmelon', 35, Color(0xFF06D6A0), 8.5, 0),
+  star('⭐', 'Guldstjerne', 40, Color(0xFFFFB703), 8.0, 0),
+  iceCream('🍦', 'Kølig fart!', 20, Color(0xFF38BDF8), 9.0, 0),
+  rainbow('🌈', 'Regnbue 2×!', 30, Color(0xFFA855F7), 8.5, 0),
+  diamond('💎', 'Diamant!', 60, Color(0xFF00BBF9), 6.5, 0);
+
+  const _BonusKind(
+    this.emoji,
+    this.callout,
+    this.points,
+    this.glowColor,
+    this.lifetime,
+    this.extraGrowth,
+  );
+
+  final String emoji;
+  final String callout;
+  final int points;
+  final Color glowColor;
+  final double lifetime;
+  final int extraGrowth;
+}
+
+class _BonusTreat {
+  _BonusTreat({
+    required this.pos,
+    required this.kind,
+    required this.timeLeft,
+    required this.maxTime,
+  });
+
+  final math.Point<int> pos;
+  final _BonusKind kind;
+  double timeLeft;
+  final double maxTime;
+}
+
+class _FloatingSnackPopup {
+  _FloatingSnackPopup({
+    required this.text,
+    required this.gridX,
+    required this.gridY,
+    required this.color,
+  });
+
+  final String text;
+  final double gridX;
+  final double gridY;
+  final Color color;
+  double age = 0;
+}
+
 class _SnakeGameState extends State<SnakeGame>
     with SingleTickerProviderStateMixin {
   static const _gameId = 'snack_snake';
@@ -33,15 +88,26 @@ class _SnakeGameState extends State<SnakeGame>
   Difficulty _difficulty = Difficulty.easy;
   Duration? _lastTick;
   double _accum = 0.0;
+  double _bonusSpawnCooldown = 4.5;
 
   List<math.Point<int>> _snake = [];
   List<math.Point<int>> _prevSnake = [];
   _Dir _dir = _Dir.right;
   final Queue<_Dir> _dirQueue = Queue<_Dir>();
+  int _pendingGrowth = 0;
 
   math.Point<int> _food = const math.Point(8, 7);
-  math.Point<int>? _goldenStar;
-  double _goldenTimer = 0;
+  final List<_BonusTreat> _bonuses = [];
+  final List<_FloatingSnackPopup> _popups = [];
+
+  // Active bonus power-up timers
+  double _rainbowTimer = 0.0; // 2x points + rainbow snake
+  double _chillTimer = 0.0; // Slower calm speed + icy glow
+
+  // Hold-and-move floating touch joystick state
+  bool _touchHeld = false;
+  Offset? _touchAnchor;
+  Offset? _touchCurrent;
 
   int _score = 0;
   int _bestScore = 0;
@@ -60,10 +126,14 @@ class _SnakeGameState extends State<SnakeGame>
     final base = switch (_difficulty) {
       Difficulty.easy => 0.21,
       Difficulty.normal => 0.15,
-      Difficulty.hard => 0.105,
+      Difficulty.hard => 0.108,
     };
     final speedUp = (_snake.length * 0.0018).clamp(0.0, 0.045);
-    return (base - speedUp).clamp(0.07, 0.25);
+    var step = (base - speedUp).clamp(0.072, 0.25);
+    if (_chillTimer > 0) {
+      step *= 1.38;
+    }
+    return step;
   }
 
   bool get _wrapWalls => _difficulty == Difficulty.easy;
@@ -93,20 +163,44 @@ class _SnakeGameState extends State<SnakeGame>
     _prevSnake = List.of(_snake);
     _dir = _Dir.right;
     _dirQueue.clear();
+    _pendingGrowth = 0;
     _score = 0;
     _accum = 0;
     _started = false;
     _gameOver = false;
     _paused = false;
-    _goldenStar = null;
-    _goldenTimer = 0;
+    _bonuses.clear();
+    _popups.clear();
+    _rainbowTimer = 0;
+    _chillTimer = 0;
+    _bonusSpawnCooldown = 3.5;
+    _touchHeld = false;
+    _touchAnchor = null;
+    _touchCurrent = null;
     _spawnFood();
     setState(() {});
   }
 
+  List<math.Point<int>> _freeCells() {
+    final occupied = <math.Point<int>>{..._snake, _food};
+    for (final b in _bonuses) {
+      occupied.add(b.pos);
+    }
+    final free = <math.Point<int>>[];
+    for (var y = 0; y < _gridSize; y++) {
+      for (var x = 0; x < _gridSize; x++) {
+        final p = math.Point(x, y);
+        if (!occupied.contains(p)) free.add(p);
+      }
+    }
+    return free;
+  }
+
   void _spawnFood() {
     final occupied = <math.Point<int>>{..._snake};
-    if (_goldenStar != null) occupied.add(_goldenStar!);
+    for (final b in _bonuses) {
+      occupied.add(b.pos);
+    }
     final free = <math.Point<int>>[];
     for (var y = 0; y < _gridSize; y++) {
       for (var x = 0; x < _gridSize; x++) {
@@ -123,20 +217,38 @@ class _SnakeGameState extends State<SnakeGame>
     _food = free[_rng.nextInt(free.length)];
   }
 
-  void _maybeSpawnGolden() {
-    if (_goldenStar != null || _rng.nextDouble() > 0.28) return;
-    final occupied = <math.Point<int>>{..._snake, _food};
-    final free = <math.Point<int>>[];
-    for (var y = 0; y < _gridSize; y++) {
-      for (var x = 0; x < _gridSize; x++) {
-        final p = math.Point(x, y);
-        if (!occupied.contains(p)) free.add(p);
-      }
+  void _spawnBonusTreat() {
+    if (_bonuses.length >= 2) return;
+    final free = _freeCells();
+    if (free.isEmpty) return;
+
+    // Weighted fun mix of delicious snacks & rare gems
+    final roll = _rng.nextDouble();
+    final _BonusKind kind;
+    if (roll < 0.22) {
+      kind = _BonusKind.strawberry;
+    } else if (roll < 0.38) {
+      kind = _BonusKind.cupcake;
+    } else if (roll < 0.54) {
+      kind = _BonusKind.watermelon;
+    } else if (roll < 0.69) {
+      kind = _BonusKind.star;
+    } else if (roll < 0.81) {
+      kind = _BonusKind.iceCream;
+    } else if (roll < 0.93) {
+      kind = _BonusKind.rainbow;
+    } else {
+      kind = _BonusKind.diamond;
     }
-    if (free.isNotEmpty) {
-      _goldenStar = free[_rng.nextInt(free.length)];
-      _goldenTimer = 7.5;
-    }
+
+    _bonuses.add(
+      _BonusTreat(
+        pos: free[_rng.nextInt(free.length)],
+        kind: kind,
+        timeLeft: kind.lifetime,
+        maxTime: kind.lifetime,
+      ),
+    );
   }
 
   void _queueDirection(_Dir next) {
@@ -148,6 +260,13 @@ class _SnakeGameState extends State<SnakeGame>
     if (next == last || _isOpposite(next, last)) return;
     if (_dirQueue.length < 2) {
       _dirQueue.addLast(next);
+    } else {
+      // Keep touch steering ultra-responsive by replacing stale 2nd queued turn
+      final first = _dirQueue.first;
+      if (next != first && !_isOpposite(next, first)) {
+        _dirQueue.removeLast();
+        _dirQueue.addLast(next);
+      }
     }
   }
 
@@ -156,6 +275,47 @@ class _SnakeGameState extends State<SnakeGame>
         (a == _Dir.down && b == _Dir.up) ||
         (a == _Dir.left && b == _Dir.right) ||
         (a == _Dir.right && b == _Dir.left);
+  }
+
+  void _onPointerDown(Offset localPos) {
+    if (_gameOver) return;
+    setState(() {
+      if (!_started) _started = true;
+      _paused = false;
+      _touchHeld = true;
+      _touchAnchor = localPos;
+      _touchCurrent = localPos;
+    });
+  }
+
+  void _onPointerMove(Offset localPos) {
+    if (!_touchHeld || _touchAnchor == null || _gameOver) return;
+    const triggerDist = 14.0;
+    const trailDist = 12.0;
+
+    final delta = localPos - _touchAnchor!;
+    if (delta.distance >= triggerDist) {
+      if (delta.dx.abs() >= delta.dy.abs()) {
+        _queueDirection(delta.dx > 0 ? _Dir.right : _Dir.left);
+      } else {
+        _queueDirection(delta.dy > 0 ? _Dir.down : _Dir.up);
+      }
+      // Pull the floating joystick anchor right behind the finger so the next
+      // turn in ANY direction triggers immediately without ever lifting!
+      final dirUnit = delta / delta.distance;
+      _touchAnchor = localPos - dirUnit * trailDist;
+    }
+    _touchCurrent = localPos;
+    setState(() {});
+  }
+
+  void _onPointerEnd() {
+    if (!_touchHeld) return;
+    setState(() {
+      _touchHeld = false;
+      _touchAnchor = null;
+      _touchCurrent = null;
+    });
   }
 
   void _onTick(Duration elapsed) {
@@ -167,10 +327,31 @@ class _SnakeGameState extends State<SnakeGame>
     final dt = ((elapsed - prev).inMicroseconds / 1e6).clamp(0.0, 0.05);
     _accum += dt;
 
-    if (_goldenStar != null) {
-      _goldenTimer -= dt;
-      if (_goldenTimer <= 0) {
-        _goldenStar = null;
+    if (_rainbowTimer > 0) {
+      _rainbowTimer = math.max(0, _rainbowTimer - dt);
+    }
+    if (_chillTimer > 0) {
+      _chillTimer = math.max(0, _chillTimer - dt);
+    }
+
+    // Update bonus countdowns & periodic bonus spawn
+    for (var i = _bonuses.length - 1; i >= 0; i--) {
+      _bonuses[i].timeLeft -= dt;
+      if (_bonuses[i].timeLeft <= 0) {
+        _bonuses.removeAt(i);
+      }
+    }
+    _bonusSpawnCooldown -= dt;
+    if (_bonusSpawnCooldown <= 0) {
+      _spawnBonusTreat();
+      _bonusSpawnCooldown = 4.8 + _rng.nextDouble() * 3.5;
+    }
+
+    // Update floating snack popups
+    for (var i = _popups.length - 1; i >= 0; i--) {
+      _popups[i].age += dt;
+      if (_popups[i].age >= 1.15) {
+        _popups.removeAt(i);
       }
     }
 
@@ -213,11 +394,12 @@ class _SnakeGameState extends State<SnakeGame>
 
     final nextHead = math.Point(nx, ny);
     final ateFood = nextHead == _food;
-    final ateGolden = nextHead == _goldenStar;
+    final bonusIdx = _bonuses.indexWhere((b) => b.pos == nextHead);
+    final ateBonus = bonusIdx != -1 ? _bonuses[bonusIdx] : null;
+    final willGrow = ateFood || _pendingGrowth > 0;
 
-    // Check self collision (tail moves out unless we grow)
     final bodyToCheck =
-        ateFood ? _snake : _snake.sublist(0, _snake.length - 1);
+        willGrow ? _snake : _snake.sublist(0, _snake.length - 1);
     if (bodyToCheck.contains(nextHead)) {
       _triggerGameOver();
       return;
@@ -225,19 +407,62 @@ class _SnakeGameState extends State<SnakeGame>
 
     _snake.insert(0, nextHead);
     if (ateFood) {
-      _score += 10;
+      final mult = _rainbowTimer > 0 ? 2 : 1;
+      final pts = 10 * mult;
+      _score += pts;
       SoundEngine.instance.playEat();
+      if (mult > 1) {
+        _popups.add(
+          _FloatingSnackPopup(
+            text: '+$pts 🌈',
+            gridX: nextHead.x + 0.5,
+            gridY: nextHead.y + 0.5,
+            color: const Color(0xFFA855F7),
+          ),
+        );
+      }
       _checkBestAndMilestones();
       _spawnFood();
-      _maybeSpawnGolden();
+      if (_rng.nextDouble() < 0.42) {
+        _spawnBonusTreat();
+      }
+    } else if (_pendingGrowth > 0) {
+      _pendingGrowth -= 1;
     } else {
       _snake.removeLast();
     }
 
-    if (ateGolden) {
-      _score += 35;
-      _goldenStar = null;
-      _confettiKey += 1;
+    if (ateBonus != null) {
+      _bonuses.removeAt(bonusIdx);
+      final k = ateBonus.kind;
+      final mult = _rainbowTimer > 0 ? 2 : 1;
+      final pts = k.points * mult;
+      _score += pts;
+      _pendingGrowth += k.extraGrowth;
+
+      if (k == _BonusKind.iceCream) {
+        _chillTimer = 6.5;
+      } else if (k == _BonusKind.rainbow) {
+        _rainbowTimer = 8.5;
+      }
+
+      if (k == _BonusKind.star ||
+          k == _BonusKind.diamond ||
+          k == _BonusKind.rainbow) {
+        _confettiKey += 1;
+      }
+      if (k == _BonusKind.diamond) {
+        PlayBoxStorage.instance.addStars(_gameId, 1);
+      }
+
+      _popups.add(
+        _FloatingSnackPopup(
+          text: '${k.emoji} +$pts ${k.callout}',
+          gridX: nextHead.x + 0.5,
+          gridY: nextHead.y + 0.5,
+          color: k.glowColor,
+        ),
+      );
       SoundEngine.instance.playBonus();
       _checkBestAndMilestones();
     }
@@ -255,6 +480,9 @@ class _SnakeGameState extends State<SnakeGame>
 
   void _triggerGameOver() {
     _gameOver = true;
+    _touchHeld = false;
+    _touchAnchor = null;
+    _touchCurrent = null;
     SoundEngine.instance.playGameOver();
   }
 
@@ -282,8 +510,6 @@ class _SnakeGameState extends State<SnakeGame>
       }
     }
   }
-
-  Offset? _swipeOrigin;
 
   @override
   Widget build(BuildContext context) {
@@ -338,6 +564,16 @@ class _SnakeGameState extends State<SnakeGame>
                           color: AppTheme.mutedInk,
                         ),
                       ),
+                      if (_rainbowTimer > 0)
+                        _ActiveEffectBadge(
+                          text: '🌈 2× Point (${_rainbowTimer.ceil()}s)',
+                          color: const Color(0xFFA855F7),
+                        ),
+                      if (_chillTimer > 0)
+                        _ActiveEffectBadge(
+                          text: '🍦 Kølig fart (${_chillTimer.ceil()}s)',
+                          color: const Color(0xFF0284C7),
+                        ),
                     ],
                   ),
                 ),
@@ -348,29 +584,13 @@ class _SnakeGameState extends State<SnakeGame>
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: AspectRatio(
                         aspectRatio: 1,
-                        child: GestureDetector(
-                          onTap: () {
-                            if (!_started && !_gameOver) {
-                              setState(() => _started = true);
-                            }
-                          },
-                          onPanStart: (d) => _swipeOrigin = d.localPosition,
-                          onPanUpdate: (d) {
-                            final origin = _swipeOrigin;
-                            if (origin == null) return;
-                            final delta = d.localPosition - origin;
-                            if (delta.distance < 18) return;
-                            if (delta.dx.abs() > delta.dy.abs()) {
-                              _queueDirection(
-                                delta.dx > 0 ? _Dir.right : _Dir.left,
-                              );
-                            } else {
-                              _queueDirection(
-                                delta.dy > 0 ? _Dir.down : _Dir.up,
-                              );
-                            }
-                            _swipeOrigin = d.localPosition;
-                          },
+                        child: Listener(
+                          key: const ValueKey('snake_board_listener'),
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: (e) => _onPointerDown(e.localPosition),
+                          onPointerMove: (e) => _onPointerMove(e.localPosition),
+                          onPointerUp: (_) => _onPointerEnd(),
+                          onPointerCancel: (_) => _onPointerEnd(),
                           child: Container(
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(24),
@@ -395,13 +615,19 @@ class _SnakeGameState extends State<SnakeGame>
                                       progress: _started ? progress : 1.0,
                                       dir: _dir,
                                       food: _food,
-                                      goldenStar: _goldenStar,
+                                      bonuses: _bonuses,
+                                      popups: _popups,
                                       wrapWalls: _wrapWalls,
+                                      rainbowActive: _rainbowTimer > 0,
+                                      chillActive: _chillTimer > 0,
+                                      touchAnchor: _touchHeld ? _touchAnchor : null,
+                                      touchCurrent: _touchHeld ? _touchCurrent : null,
                                     ),
                                   ),
                                   if (!_started && !_gameOver)
                                     Center(
                                       child: Container(
+                                        margin: const EdgeInsets.all(20),
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 20,
                                           vertical: 12,
@@ -413,11 +639,11 @@ class _SnakeGameState extends State<SnakeGame>
                                               BorderRadius.circular(20),
                                         ),
                                         child: const Text(
-                                          'Stryg, tryk på pilene eller brug tastaturet!',
+                                          'Hold fingeren nede og styr slangen!\n(eller brug pilene / tastaturet)',
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             color: Colors.white,
-                                            fontSize: 15,
+                                            fontSize: 14.5,
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
@@ -473,7 +699,7 @@ class _SnakeGameState extends State<SnakeGame>
                     ),
                   ),
                 ),
-                // Kid-friendly touch D-Pad
+                // Compact touch D-Pad
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                   child: _TouchDPad(
@@ -485,6 +711,32 @@ class _SnakeGameState extends State<SnakeGame>
             ),
             ConfettiOverlay(burstKey: _confettiKey),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveEffectBadge extends StatelessWidget {
+  const _ActiveEffectBadge({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w900,
         ),
       ),
     );
@@ -545,8 +797,13 @@ class _SnakePainter extends CustomPainter {
     required this.progress,
     required this.dir,
     required this.food,
-    required this.goldenStar,
+    required this.bonuses,
+    required this.popups,
     required this.wrapWalls,
+    required this.rainbowActive,
+    required this.chillActive,
+    required this.touchAnchor,
+    required this.touchCurrent,
   });
 
   final int gridSize;
@@ -555,16 +812,23 @@ class _SnakePainter extends CustomPainter {
   final double progress;
   final _Dir dir;
   final math.Point<int> food;
-  final math.Point<int>? goldenStar;
+  final List<_BonusTreat> bonuses;
+  final List<_FloatingSnackPopup> popups;
   final bool wrapWalls;
+  final bool rainbowActive;
+  final bool chillActive;
+  final Offset? touchAnchor;
+  final Offset? touchCurrent;
 
   @override
   void paint(Canvas canvas, Size size) {
     final cell = size.width / gridSize;
 
-    // Checkerboard meadow tiles
-    final light = Paint()..color = const Color(0xFFA7E87A);
-    final dark = Paint()..color = const Color(0xFF99DE6D);
+    // Checkerboard meadow tiles (icy tint when Chill is active!)
+    final light = Paint()
+      ..color = chillActive ? const Color(0xFFB5ECFA) : const Color(0xFFA7E87A);
+    final dark = Paint()
+      ..color = chillActive ? const Color(0xFFA3E4F7) : const Color(0xFF99DE6D);
     for (var y = 0; y < gridSize; y++) {
       for (var x = 0; x < gridSize; x++) {
         canvas.drawRect(
@@ -574,7 +838,6 @@ class _SnakePainter extends CustomPainter {
       }
     }
 
-    // Subtle border cue for solid walls vs wrap walls
     canvas.drawRect(
       Offset.zero & size,
       Paint()
@@ -585,7 +848,7 @@ class _SnakePainter extends CustomPainter {
         ..strokeWidth = wrapWalls ? 4 : 7,
     );
 
-    // Apple
+    // Classic apple
     final appleCenter = Offset((food.x + 0.5) * cell, (food.y + 0.5) * cell);
     canvas.drawCircle(
       appleCenter + Offset(0, cell * 0.08),
@@ -602,7 +865,6 @@ class _SnakePainter extends CustomPainter {
       cell * 0.11,
       Paint()..color = Colors.white.withValues(alpha: 0.5),
     );
-    // Leaf
     canvas.drawOval(
       Rect.fromCenter(
         center: appleCenter - Offset(-cell * 0.06, cell * 0.36),
@@ -612,19 +874,37 @@ class _SnakePainter extends CustomPainter {
       Paint()..color = const Color(0xFF1B4332),
     );
 
-    // Golden bonus star
-    if (goldenStar != null) {
-      final sc =
-          Offset((goldenStar!.x + 0.5) * cell, (goldenStar!.y + 0.5) * cell);
+    // Fun bonus treats with glowing backdrop & countdown ring
+    for (final b in bonuses) {
+      final center = Offset((b.pos.x + 0.5) * cell, (b.pos.y + 0.5) * cell);
+      final frac = (b.timeLeft / b.maxTime).clamp(0.0, 1.0);
       canvas.drawCircle(
-        sc,
-        cell * 0.42,
-        Paint()..color = const Color(0xFFFFD166).withValues(alpha: 0.35),
+        center,
+        cell * 0.46,
+        Paint()..color = b.kind.glowColor.withValues(alpha: 0.30),
       );
-      _drawStar(canvas, sc, cell * 0.36, Paint()..color = const Color(0xFFFFB703));
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: cell * 0.44),
+        -math.pi / 2,
+        math.pi * 2 * frac,
+        false,
+        Paint()
+          ..color = b.kind.glowColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round,
+      );
+      final tp = TextPainter(
+        text: TextSpan(
+          text: b.kind.emoji,
+          style: TextStyle(fontSize: cell * 0.62),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
     }
 
-    // Interpolated snake segments (tail to head)
+    // Interpolated snake segments
     for (var i = snake.length - 1; i >= 0; i--) {
       final cur = snake[i];
       final prev = i < prevSnake.length ? prevSnake[i] : cur;
@@ -634,17 +914,85 @@ class _SnakePainter extends CustomPainter {
       final center = Offset((ix + 0.5) * cell, (iy + 0.5) * cell);
 
       final t = i / math.max(1, snake.length - 1);
-      final color = Color.lerp(
-        const Color(0xFF2563EB),
-        const Color(0xFF60A5FA),
-        t,
-      )!;
+      final Color color;
+      if (rainbowActive) {
+        final hue = (i * 28.0) % 360.0;
+        color = HSLColor.fromAHSL(1.0, hue, 0.88, 0.54).toColor();
+      } else if (chillActive) {
+        color = Color.lerp(
+          const Color(0xFF0284C7),
+          const Color(0xFF7DD3FC),
+          t,
+        )!;
+      } else {
+        color = Color.lerp(
+          const Color(0xFF2563EB),
+          const Color(0xFF60A5FA),
+          t,
+        )!;
+      }
+
       final radius = cell * (i == 0 ? 0.46 : (0.43 - t * 0.10));
       canvas.drawCircle(center, radius, Paint()..color = color);
 
       if (i == 0) {
         _drawSnakeEyes(canvas, center, cell, dir);
       }
+    }
+
+    // Floating snack score popups
+    for (final p in popups) {
+      final fade = (1.0 - (p.age / 1.15)).clamp(0.0, 1.0);
+      final pos = Offset(
+        (p.gridX * cell).clamp(48.0, size.width - 48.0),
+        (p.gridY * cell - p.age * 36).clamp(18.0, size.height - 18.0),
+      );
+      final tp = TextPainter(
+        text: TextSpan(
+          text: p.text,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: fade),
+            fontWeight: FontWeight.w900,
+            fontSize: 13.5,
+            shadows: [
+              Shadow(
+                color: Colors.black.withValues(alpha: 0.45 * fade),
+                blurRadius: 4,
+              ),
+            ],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, pos - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    // Subtle floating hold-to-steer thumbstick ring while finger is down
+    if (touchAnchor != null && touchCurrent != null) {
+      final delta = touchCurrent! - touchAnchor!;
+      final clampedDelta = delta.distance > 26
+          ? (delta / delta.distance) * 26
+          : delta;
+      final knobPos = touchAnchor! + clampedDelta;
+
+      canvas.drawCircle(
+        touchAnchor!,
+        28,
+        Paint()..color = Colors.white.withValues(alpha: 0.22),
+      );
+      canvas.drawCircle(
+        touchAnchor!,
+        28,
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.60)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+      canvas.drawCircle(
+        knobPos,
+        12,
+        Paint()..color = Colors.white.withValues(alpha: 0.78),
+      );
     }
   }
 
@@ -659,8 +1007,10 @@ class _SnakePainter extends CustomPainter {
     final perpY = dx;
     final fwd = cell * 0.16;
     final side = cell * 0.19;
-    final leftEye = head + Offset(dx * fwd + perpX * side, dy * fwd + perpY * side);
-    final rightEye = head + Offset(dx * fwd - perpX * side, dy * fwd - perpY * side);
+    final leftEye =
+        head + Offset(dx * fwd + perpX * side, dy * fwd + perpY * side);
+    final rightEye =
+        head + Offset(dx * fwd - perpX * side, dy * fwd - perpY * side);
 
     final white = Paint()..color = Colors.white;
     final pupil = Paint()..color = const Color(0xFF111827);
@@ -672,25 +1022,6 @@ class _SnakePainter extends CustomPainter {
     canvas.drawCircle(rightEye, eyeR, white);
     canvas.drawCircle(leftEye + look, pupilR, pupil);
     canvas.drawCircle(rightEye + look, pupilR, pupil);
-  }
-
-  void _drawStar(Canvas canvas, Offset center, double r, Paint paint) {
-    final path = Path();
-    for (var i = 0; i < 10; i++) {
-      final rad = i.isEven ? r : r * 0.46;
-      final angle = -math.pi / 2 + i * math.pi / 5;
-      final pt = Offset(
-        center.dx + math.cos(angle) * rad,
-        center.dy + math.sin(angle) * rad,
-      );
-      if (i == 0) {
-        path.moveTo(pt.dx, pt.dy);
-      } else {
-        path.lineTo(pt.dx, pt.dy);
-      }
-    }
-    path.close();
-    canvas.drawPath(path, paint);
   }
 
   @override
