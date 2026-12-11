@@ -6,7 +6,7 @@ import 'package:playbox/games/game_registry.dart';
 import 'package:playbox/main.dart';
 
 void main() {
-  testWidgets('Home screen lists all 10 Danish games and filters by category', (
+  testWidgets('Home screen lists all 11 Danish games and filters by category', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1024, 900));

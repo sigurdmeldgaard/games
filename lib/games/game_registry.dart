@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/game_models.dart';
 import 'brick_breaker/brick_breaker_game.dart';
 import 'doodle_studio/doodle_studio_game.dart';
+import 'escape_room/escape_room_os_game.dart';
 import 'math_rockets/math_rockets_game.dart';
 import 'maze/maze_game.dart';
 import 'memory_match/memory_match_game.dart';
@@ -33,6 +34,16 @@ class GameRegistry {
       gradient: const [Color(0xFF06D6A0), Color(0xFF059669)],
       ageLabel: '6–10+ år',
       builder: (_) => const SnakeGame(),
+    ),
+    GameDefinition(
+      id: 'escape_room_os',
+      title: 'Hemmelig PC',
+      subtitle: 'Pirat-computer med adgangskode til escape room',
+      emoji: '🏴‍☠️',
+      category: GameCategory.puzzle,
+      gradient: const [Color(0xFF0F2C59), Color(0xFF1D4ED8)],
+      ageLabel: 'Escape Room',
+      builder: (_) => const EscapeRoomOsGame(),
     ),
     GameDefinition(
       id: 'traedoku',
