@@ -361,6 +361,183 @@ void main() {
     });
   });
 
+  group('Mice, Cats, Cheese & Balls physics + Levels 11-20', () {
+    test('Mouse chases and eats cheese; cat scares mouse and hates water', () {
+      final engine = ElementLabEngine(seed: 200);
+      engine.addBorderWalls();
+      engine.fillRect(6, 60, 108, 4, SandElement.bedrock);
+      engine.addActor(id: 'm', type: ActorType.mouse, x: 20, y: 56, facing: 1);
+      engine.addActor(id: 'c', type: ActorType.cheese, x: 46, y: 56);
+
+      var ateCheese = false;
+      for (var i = 0; i < 120; i++) {
+        engine.step();
+        if (engine.frameEvents.contains(SimSoundEvent.cheeseEat)) {
+          ateCheese = true;
+          break;
+        }
+      }
+      expect(ateCheese, isTrue);
+      expect(engine.actors.where((a) => a.type == ActorType.cheese), isEmpty);
+
+      // Splash a cat with water -> cat jumps upward in alarm!
+      final cat = engine.addActor(id: 'cat', type: ActorType.cat, x: 80, y: 55);
+      engine.fillRect(74, 52, 12, 8, SandElement.water);
+      var startled = false;
+      for (var i = 0; i < 20; i++) {
+        engine.step();
+        if (cat.alertTicks > 0 && cat.vy < -0.5) {
+          startled = true;
+          break;
+        }
+      }
+      expect(startled, isTrue);
+    });
+
+    test('Level 11 (Muse-lokkemad) unlocks diamond by luring mouse with cheese', () {
+      final engine = ElementLabEngine(seed: 211);
+      ElementLabLevels.levels[10].setup(engine);
+      engine.addActor(type: ActorType.cheese, x: 52, y: 54);
+
+      for (var i = 0; i < 320; i++) {
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 12 (Rulle-bolden) unlocks diamond with a wood bridge for the ball', () {
+      final engine = ElementLabEngine(seed: 212);
+      ElementLabLevels.levels[11].setup(engine);
+      engine.drawLine(39, 34, 71, 44, 2, SandElement.wood, overwriteBedrock: false);
+
+      for (var i = 0; i < 320; i++) {
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 13 (Muse-hjulet) unlocks diamond when mouse spins wheel', () {
+      final engine = ElementLabEngine(seed: 213);
+      ElementLabLevels.levels[12].setup(engine);
+      engine.addActor(type: ActorType.cheese, x: 52, y: 58);
+
+      for (var i = 0; i < 380; i++) {
+        // Keep luring mouse back and forth across wheel with a second cheese once first eaten
+        if (i == 120) {
+          engine.addActor(type: ActorType.cheese, x: 14, y: 58);
+        }
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 14 (Katten og bolden) unlocks diamond when cat bats ball onto spring', () {
+      final engine = ElementLabEngine(seed: 214);
+      ElementLabLevels.levels[13].setup(engine);
+      engine.addActor(type: ActorType.cat, x: 20, y: 56, facing: 1);
+
+      for (var i = 0; i < 300; i++) {
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 15 (Vandskræk-katten) unlocks diamond when water startles cat onto plate', () {
+      final engine = ElementLabEngine(seed: 215);
+      ElementLabLevels.levels[14].setup(engine);
+      // Splash water on the cat so it leaps right onto the elevated pressure plate!
+      engine.fillRect(16, 52, 14, 10, SandElement.water, overwriteBedrock: false);
+
+      for (var i = 0; i < 280; i++) {
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 16 (Portal-bolden) unlocks diamond by burning wood then teleporting ball', () {
+      final engine = ElementLabEngine(seed: 216);
+      ElementLabLevels.levels[15].setup(engine);
+
+      for (var i = 0; i < 360; i++) {
+        if (i < 90 && i % 4 == 0) {
+          engine.paintBrush(50, 54, 3, SandElement.fire);
+        }
+        if (i == 160) {
+          engine.addActor(type: ActorType.ball, x: 24, y: 50, vx: 0.4);
+        }
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 17 (Kat efter mus!) unlocks diamond when cat chases mouse onto spring', () {
+      final engine = ElementLabEngine(seed: 217);
+      ElementLabLevels.levels[16].setup(engine);
+      engine.addActor(type: ActorType.cat, x: 14, y: 61, facing: 1);
+
+      for (var i = 0; i < 320; i++) {
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 18 (Bowling-braget) unlocks diamond by blasting stone then rolling ball', () {
+      final engine = ElementLabEngine(seed: 218);
+      ElementLabLevels.levels[17].setup(engine);
+      engine.fillRect(44, 30, 6, 8, SandElement.gunpowder, overwriteBedrock: false);
+      engine.paintBrush(45, 34, 3, SandElement.fire);
+
+      for (var i = 0; i < 340; i++) {
+        if (i == 35) {
+          engine.addActor(type: ActorType.ball, x: 14, y: 18, vx: 0.5);
+        }
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 19 (Oste-ekspressen) unlocks diamond when fan blows cheese to mouse', () {
+      final engine = ElementLabEngine(seed: 219);
+      ElementLabLevels.levels[18].setup(engine);
+      // Place a fan on the left shelf blowing right, and drop cheese in front!
+      engine.addMachine(
+        type: MachineType.fan,
+        gx: 24,
+        gy: 21,
+        dir: MachineDirection.right,
+        alwaysOn: true,
+      );
+      engine.addActor(type: ActorType.cheese, x: 38, y: 24);
+
+      for (var i = 0; i < 380; i++) {
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+
+    test('Level 20 (Kæmpe-maskinen) unlocks diamond via full mouse-ball-wheel-spring-portal chain', () {
+      final engine = ElementLabEngine(seed: 220);
+      ElementLabLevels.levels[19].setup(engine);
+      // Lure the mouse onto the bottom-left pressure plate with cheese!
+      engine.addActor(type: ActorType.cheese, x: 36, y: 60);
+
+      for (var i = 0; i < 480; i++) {
+        engine.step();
+        if (engine.diamond!.unlocked) break;
+      }
+      expect(engine.diamond!.unlocked, isTrue);
+    });
+  });
+
   group('ElementLabGame widget tests', () {
     testWidgets('Loads level 1, opens level picker, enters sandbox and switches tools', (
       tester,
@@ -372,11 +549,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(find.text('Element-Lab'), findsOneWidget);
-      expect(find.text('Bane 1/10'), findsOneWidget);
+      expect(find.text('Bane 1/20'), findsOneWidget);
       expect(find.text('1. Vandfaldet'), findsOneWidget);
 
       // Open level picker and select Fri Sandkasse
-      await tester.tap(find.text('Bane 1/10'));
+      await tester.tap(find.text('Bane 1/20'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Fri Sandkasse'), findsOneWidget);
@@ -385,9 +562,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Sandbox tabs (Elementer, Maskiner, Forbind) should be visible
+      // Sandbox tabs (Elementer, Figurer, Maskiner, Forbind) should be visible
+      expect(find.text('🐾 Figurer'), findsOneWidget);
       expect(find.text('⚙️ Maskiner'), findsOneWidget);
       expect(find.text('🔗 Forbind'), findsOneWidget);
+
+      // Switch to Figurer tab and verify Bold, Ost, Mus, Kat
+      await tester.tap(find.text('🐾 Figurer'));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.text('Bold'), findsOneWidget);
+      expect(find.text('Ost'), findsOneWidget);
+      expect(find.text('Mus'), findsOneWidget);
+      expect(find.text('Kat'), findsOneWidget);
 
       // Switch to Maskiner tab
       await tester.tap(find.text('⚙️ Maskiner'));
@@ -403,8 +589,8 @@ void main() {
         findsOneWidget,
       );
 
-      // Load contraption preset
-      await tester.tap(find.text('⚙️ Skør Maskine'));
+      // Load Cat & Mouse sandbox preset
+      await tester.tap(find.text('🐱 Kat & Mus-bane'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
     });

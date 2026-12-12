@@ -99,7 +99,7 @@ class GameRegistry {
     GameDefinition(
       id: 'element_lab',
       title: 'Element-Lab',
-      subtitle: 'Sand, vand, ild og skøre maskiner — lås diamanten op!',
+      subtitle: 'Sand, vand, ild, katte, mus, bolde og skøre maskiner!',
       emoji: '🧪',
       category: GameCategory.creative,
       gradient: const [Color(0xFF06B6D4), Color(0xFF6366F1)],

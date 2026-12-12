@@ -410,13 +410,105 @@ enum DiamondGoalType {
   sand('Sand', '🏖️', Color(0xFFF4C95D)),
   fire('Varme', '🔥', Color(0xFFFF6B35)),
   plant('Plante', '🌿', Color(0xFF22C55E)),
-  power('Maskinkraft', '⚡', Color(0xFFFDE047));
+  power('Maskinkraft', '⚡', Color(0xFFFDE047)),
+  ball('Bold', '⚽', Color(0xFFF97316));
 
   const DiamondGoalType(this.label, this.emoji, this.color);
 
   final String label;
   final String emoji;
   final Color color;
+}
+
+enum ActorType {
+  ball(
+    label: 'Bold',
+    emoji: '⚽',
+    description: 'Hopper, ruller på ramper, trykker knapper og skyder fra fjedre!',
+    radius: 3.0,
+    accent: Color(0xFFF97316),
+  ),
+  cheese(
+    label: 'Ost',
+    emoji: '🧀',
+    description: 'Lokker mus hen til sig — mus elsker ost!',
+    radius: 2.7,
+    accent: Color(0xFFFACC15),
+  ),
+  mouse(
+    label: 'Mus',
+    emoji: '🐭',
+    description: 'Løber efter ost, flygter fra katte og drejer vandhjul!',
+    radius: 3.0,
+    accent: Color(0xFFCBD5E1),
+  ),
+  cat(
+    label: 'Kat',
+    emoji: '🐱',
+    description: 'Jager mus og bolde, trykker knapper hårdt — men hader vand!',
+    radius: 3.6,
+    accent: Color(0xFFFB923C),
+  );
+
+  const ActorType({
+    required this.label,
+    required this.emoji,
+    required this.description,
+    required this.radius,
+    required this.accent,
+  });
+
+  final String label;
+  final String emoji;
+  final String description;
+  final double radius;
+  final Color accent;
+
+  static const List<ActorType> sandboxActors = [
+    ActorType.ball,
+    ActorType.cheese,
+    ActorType.mouse,
+    ActorType.cat,
+  ];
+}
+
+class PhysicsActor {
+  PhysicsActor({
+    required this.id,
+    required this.type,
+    required this.x,
+    required this.y,
+    this.vx = 0.0,
+    this.vy = 0.0,
+    this.facing = 1,
+    this.locked = false,
+  });
+
+  final String id;
+  final ActorType type;
+  double x;
+  double y;
+  double vx;
+  double vy;
+  int facing;
+  final bool locked;
+
+  double rotation = 0.0;
+  double animPhase = 0.0;
+  bool grounded = false;
+  int alertTicks = 0;
+  int happyTicks = 0;
+  int portalCooldown = 0;
+  double health = 1.0;
+
+  double get radius => type.radius;
+
+  bool containsPoint(double gx, double gy, {double padding = 2.0}) {
+    final dx = gx - x;
+    final dy = gy - y;
+    final r = radius + padding;
+    return dx * dx + dy * dy <= r * r;
+  }
 }
 
 class DiamondGoal {

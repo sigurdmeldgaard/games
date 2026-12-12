@@ -14,7 +14,7 @@ import 'element_lab_levels.dart';
 import 'element_lab_painter.dart';
 import 'element_types.dart';
 
-enum _ToolTab { elements, machines, wire }
+enum _ToolTab { elements, actors, machines, wire }
 
 class ElementLabGame extends StatefulWidget {
   const ElementLabGame({super.key});
@@ -34,6 +34,7 @@ class _ElementLabGameState extends State<ElementLabGame>
   int _levelIndex = 0;
   _ToolTab _toolTab = _ToolTab.elements;
   SandElement _selectedElement = SandElement.sand;
+  ActorType _selectedActor = ActorType.ball;
   MachineType _selectedMachine = MachineType.fan;
   SandElement _emitterElement = SandElement.water;
   bool _eraserMode = false;
@@ -101,9 +102,19 @@ class _ElementLabGameState extends State<ElementLabGame>
     _selectedElement = lvl.allowedElements.first;
     _eraserMode = false;
     _wireSourceId = null;
-    _toolTab = _ToolTab.elements;
+    if (lvl.placeableActors.isNotEmpty) {
+      _selectedActor = lvl.placeableActors.keys.first;
+    }
     if (lvl.placeableMachines.isNotEmpty) {
       _selectedMachine = lvl.placeableMachines.keys.first;
+    }
+    // Start directly on Figurer tab for actor-focused puzzle levels!
+    if (!lvl.isSandbox &&
+        lvl.placeableActors.isNotEmpty &&
+        lvl.allowedElements.length <= 2) {
+      _toolTab = _ToolTab.actors;
+    } else {
+      _toolTab = _ToolTab.elements;
     }
     _paused = false;
     _showVictoryCard = false;
@@ -137,6 +148,15 @@ class _ElementLabGameState extends State<ElementLabGame>
     final allowed = _level.placeableMachines[type] ?? 0;
     final placed = _engine.machines
         .where((m) => !m.locked && m.type == type)
+        .length;
+    return math.max(0, allowed - placed);
+  }
+
+  int _remainingActorCount(ActorType type) {
+    if (_level.isSandbox) return 99;
+    final allowed = _level.placeableActors[type] ?? 0;
+    final placed = _engine.actors
+        .where((a) => !a.locked && a.type == type)
         .length;
     return math.max(0, allowed - placed);
   }
@@ -239,6 +259,12 @@ class _ElementLabGameState extends State<ElementLabGame>
     } else if (_engine.frameEvents.contains(SimSoundEvent.portalWarp)) {
       _lastSoundMs = nowMs;
       SoundEngine.instance.playPop();
+    } else if (_engine.frameEvents.contains(SimSoundEvent.cheeseEat)) {
+      _lastSoundMs = nowMs;
+      SoundEngine.instance.playEat();
+    } else if (_engine.frameEvents.contains(SimSoundEvent.ballBounce)) {
+      _lastSoundMs = nowMs;
+      SoundEngine.instance.playBounce(pitch: 0.95);
     }
   }
 
@@ -287,7 +313,10 @@ class _ElementLabGameState extends State<ElementLabGame>
     }
 
     if (_eraserMode) {
-      if (_engine.removeMachineAt(cell.x, cell.y)) {
+      if (_engine.removeActorAt(cell.x.toDouble(), cell.y.toDouble())) {
+        SoundEngine.instance.playClick();
+        _showToast('Fjernede figur');
+      } else if (_engine.removeMachineAt(cell.x, cell.y)) {
         SoundEngine.instance.playClick();
         _showToast('Fjernede maskine');
       } else {
@@ -300,6 +329,11 @@ class _ElementLabGameState extends State<ElementLabGame>
         );
       }
       setState(() {});
+      return;
+    }
+
+    if (_toolTab == _ToolTab.actors) {
+      _handleActorTap(cell);
       return;
     }
 
@@ -329,7 +363,11 @@ class _ElementLabGameState extends State<ElementLabGame>
     _activePointerCell = cell;
 
     if (!_isPointerDown) return;
-    if (_toolTab == _ToolTab.wire || _toolTab == _ToolTab.machines) return;
+    if (_toolTab == _ToolTab.wire ||
+        _toolTab == _ToolTab.machines ||
+        _toolTab == _ToolTab.actors) {
+      return;
+    }
 
     final prev = _lastPaintCell ?? cell;
     final targetElement = _eraserMode ? SandElement.empty : _selectedElement;
@@ -350,6 +388,29 @@ class _ElementLabGameState extends State<ElementLabGame>
     _isPointerDown = false;
     _activePointerCell = null;
     _lastPaintCell = null;
+  }
+
+  void _handleActorTap(math.Point<int> cell) {
+    final remaining = _remainingActorCount(_selectedActor);
+    if (remaining <= 0) {
+      SoundEngine.instance.playWrong();
+      _showToast('Ingen ${_selectedActor.label} tilbage — brug Visk for at flytte!');
+      setState(() {});
+      return;
+    }
+    if (_level.isSandbox && _engine.actors.length >= 24) {
+      _engine.actors.removeAt(0);
+    }
+
+    _engine.addActor(
+      type: _selectedActor,
+      x: cell.x.toDouble(),
+      y: cell.y.toDouble(),
+      vx: _selectedActor == ActorType.ball ? 0.35 : 0.0,
+    );
+    SoundEngine.instance.playPop();
+    _showToast('Slap ${_selectedActor.emoji} ${_selectedActor.label} løs!');
+    setState(() {});
   }
 
   void _handleMachineTap(math.Point<int> cell) {
@@ -696,6 +757,11 @@ class _ElementLabGameState extends State<ElementLabGame>
                                                       !_eraserMode
                                                   ? _selectedMachine
                                                   : null,
+                                          selectedActorType:
+                                              _toolTab == _ToolTab.actors &&
+                                                      !_eraserMode
+                                                  ? _selectedActor
+                                                  : null,
                                           eraserMode: _eraserMode,
                                         ),
                                       ),
@@ -773,7 +839,10 @@ class _ElementLabGameState extends State<ElementLabGame>
               ),
 
               // Bottom tool deck
-              _buildBottomDeck(hasMachines: hasMachines),
+              _buildBottomDeck(
+                hasMachines: hasMachines,
+                hasActors: _level.placeableActors.isNotEmpty,
+              ),
             ],
           ),
 
@@ -877,7 +946,10 @@ class _ElementLabGameState extends State<ElementLabGame>
     );
   }
 
-  Widget _buildBottomDeck({required bool hasMachines}) {
+  Widget _buildBottomDeck({
+    required bool hasMachines,
+    required bool hasActors,
+  }) {
     return Container(
       margin: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
@@ -908,6 +980,22 @@ class _ElementLabGameState extends State<ElementLabGame>
                     });
                   },
                 ),
+                if (hasActors) ...[
+                  const SizedBox(width: 6),
+                  _SmallPillButton(
+                    label: '🐾 Figurer',
+                    selected: _toolTab == _ToolTab.actors && !_eraserMode,
+                    accent: const Color(0xFFFB923C),
+                    onTap: () {
+                      SoundEngine.instance.playClick();
+                      setState(() {
+                        _toolTab = _ToolTab.actors;
+                        _eraserMode = false;
+                        _wireSourceId = null;
+                      });
+                    },
+                  ),
+                ],
                 if (hasMachines) ...[
                   const SizedBox(width: 6),
                   _SmallPillButton(
@@ -1007,11 +1095,101 @@ class _ElementLabGameState extends State<ElementLabGame>
           // Row 2: Active palette chips
           if (_toolTab == _ToolTab.wire)
             _buildWireHelperBar()
+          else if (_toolTab == _ToolTab.actors && !_eraserMode)
+            _buildActorPalette()
           else if (_toolTab == _ToolTab.machines && !_eraserMode)
             _buildMachinePalette()
           else
             _buildElementPalette(),
         ],
+      ),
+    );
+  }
+
+  Widget _buildActorPalette() {
+    final entries = _level.placeableActors.entries.toList();
+    return SizedBox(
+      height: 50,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, idx) {
+          final type = entries[idx].key;
+          final remaining = _remainingActorCount(type);
+          final selected = _selectedActor == type;
+          return Tooltip(
+            message: type.description,
+            child: Material(
+              color: selected
+                  ? type.accent.withValues(alpha: 0.28)
+                  : Colors.white.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  SoundEngine.instance.playClick();
+                  setState(() {
+                    _selectedActor = type;
+                    _eraserMode = false;
+                  });
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: selected
+                          ? type.accent
+                          : Colors.white.withValues(alpha: 0.12),
+                      width: selected ? 2.2 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(type.emoji, style: const TextStyle(fontSize: 18)),
+                      const SizedBox(width: 6),
+                      Text(
+                        type.label,
+                        style: TextStyle(
+                          color: remaining > 0
+                              ? Colors.white
+                              : const Color(0xFF64748B),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (!_level.isSandbox) ...[
+                        const SizedBox(width: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: remaining > 0
+                                ? type.accent.withValues(alpha: 0.35)
+                                : Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '×$remaining',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

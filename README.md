@@ -11,7 +11,7 @@ En reklamefri, 100% offline-kompatibel Flutter Web **PWA** med 12 sjove minispil
 | **Arkade** | **Klods-knuser**, **Slange-spil** | Touch, D-pad, mus og tastatur, Let/Mellem/Svær (bløde vægge på Let i Slange-spil, bonusser og ekstra bolde i Klods-knuser) |
 | **Hjernegymnastik** | **Hemmelig PC**, **Trædoku**, **Vendespil**, **Labyrint** | Pirat-computer til escape room (login med `FISKEBASSE`, piratfisk-pauseskærm, skærm-vågen skrivebord), 9×9 træpuslespil, 3D-vendespil og labyrinter med lommelygte |
 | **Læring** | **Matematik-raket**, **Ord-rod** | Begynder (6+, prikhjælp) → Udforsker (8+) → Mester (10+, gange/division og manglende tal); danske ord med æ, ø og å i 3 sværhedsgrader |
-| **Kreativ** | **Element-Lab**, **Prinsesse-malebog**, **Tegnestue**, **Regnbue-musik** | Fysik-sandkasse med sand, vand, ild, is, olie, planter, syre, lava, krudt og koblede maskiner (vægtknap, vandhjul, blæser, port, transportbånd, fjeder og portaler) med 10 diamant-baner + fri sandkasse; 12 eventyrtegninger; fri tegnestue og 8-toners musik |
+| **Kreativ** | **Element-Lab**, **Prinsesse-malebog**, **Tegnestue**, **Regnbue-musik** | Fysik-sandkasse med sand, vand, ild, is, olie, planter, syre, lava, krudt, bolde, ost, mus, katte og koblede maskiner (vægtknap, vandhjul, blæser, port, transportbånd, fjeder og portaler) med 20 diamant-baner + fri sandkasse; 12 eventyrtegninger; fri tegnestue og 8-toners musik |
 
 ## Byg og kør lokalt
 

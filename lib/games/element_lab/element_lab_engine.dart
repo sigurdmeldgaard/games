@@ -9,6 +9,8 @@ enum SimSoundEvent {
   portalWarp,
   springLaunch,
   diamondUnlock,
+  cheeseEat,
+  ballBounce,
 }
 
 class ElementLabEngine {
@@ -35,11 +37,13 @@ class ElementLabEngine {
   final Uint8List rgbaBuffer;
 
   final List<MachineNode> machines = [];
+  final List<PhysicsActor> actors = [];
   DiamondGoal? diamond;
 
   int tick = 0;
   int _currentStamp = 0;
   int _nextMachineId = 1;
+  int _nextActorId = 1;
 
   /// Sound/feedback cues generated during the most recent `step()`.
   final Set<SimSoundEvent> frameEvents = {};
@@ -94,8 +98,10 @@ class ElementLabEngine {
     frameEvents.clear();
     if (!keepMachines) {
       machines.clear();
+      actors.clear();
       diamond = null;
       _nextMachineId = 1;
+      _nextActorId = 1;
     } else {
       for (final m in machines) {
         m.energy = 0;
@@ -380,6 +386,52 @@ class ElementLabEngine {
     }
   }
 
+  // --- Dynamic actor management (Balls, Cheese, Mice, Cats) ---
+
+  PhysicsActor addActor({
+    String? id,
+    required ActorType type,
+    required double x,
+    required double y,
+    double vx = 0.0,
+    double vy = 0.0,
+    int facing = 1,
+    bool locked = false,
+  }) {
+    final actor = PhysicsActor(
+      id: id ?? 'a_${_nextActorId++}',
+      type: type,
+      x: x.clamp(type.radius + 2.0, width - type.radius - 2.0),
+      y: y.clamp(type.radius + 2.0, height - type.radius - 2.0),
+      vx: vx,
+      vy: vy,
+      facing: facing,
+      locked: locked,
+    );
+    actors.add(actor);
+    return actor;
+  }
+
+  bool removeActorAt(double gx, double gy) {
+    for (var i = actors.length - 1; i >= 0; i--) {
+      final a = actors[i];
+      if (!a.locked && a.containsPoint(gx, gy, padding: 2.5)) {
+        actors.removeAt(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  PhysicsActor? findActorAt(double gx, double gy, {double padding = 2.0}) {
+    for (var i = actors.length - 1; i >= 0; i--) {
+      if (actors[i].containsPoint(gx, gy, padding: padding)) {
+        return actors[i];
+      }
+    }
+    return null;
+  }
+
   // --- Simulation step ---
 
   void step() {
@@ -393,6 +445,7 @@ class ElementLabEngine {
 
     _stepMachines();
     _stepGrid();
+    _stepActors();
     _stepDiamond();
   }
 
@@ -1071,6 +1124,21 @@ class ElementLabEngine {
         }
       }
     }
+
+    // Blast nearby balls, cheese, mice, and cats outward!
+    for (final a in actors) {
+      final dx = a.x - cx;
+      final dy = a.y - cy;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      if (dist < radius * 2.6) {
+        final nx = dist > 0.1 ? dx / dist : (_rng.nextBool() ? 1.0 : -1.0);
+        final ny = dist > 0.1 ? dy / dist : -1.0;
+        final strength = (1.0 - dist / (radius * 2.6)) * 2.8;
+        a.vx += nx * strength;
+        a.vy += ny * strength - 1.1;
+        a.alertTicks = 35;
+      }
+    }
   }
 
   // --- Incredible Machine simulation ---
@@ -1102,6 +1170,19 @@ class ElementLabEngine {
               }
             }
           }
+          // Dynamic actors (balls, cats, mice, cheese) press down heavily!
+          for (final a in actors) {
+            final overX = a.x + a.radius >= m.gx && a.x - a.radius <= m.gx + m.w;
+            final overY = a.y + a.radius >= m.gy - 3 && a.y - a.radius <= m.gy + m.h;
+            if (overX && overY) {
+              weightCells += switch (a.type) {
+                ActorType.cat => 26,
+                ActorType.ball => 20,
+                ActorType.mouse => 16,
+                ActorType.cheese => 14,
+              };
+            }
+          }
           final needed = math.max(8.0, m.w * 1.4);
           final targetEnergy = (weightCells / needed).clamp(0.0, 1.0);
           m.energy += (targetEnergy - m.energy) * 0.25;
@@ -1122,6 +1203,20 @@ class ElementLabEngine {
                 hits++;
               } else if (e == SandElement.spark) {
                 hits += 4;
+              }
+            }
+          }
+          // Mice running through a waterwheel spin it like a hamster wheel, and balls kick it too!
+          for (final a in actors) {
+            final dx = a.x - m.centerX;
+            final dy = a.y - m.centerY;
+            final reach = math.max(m.w, m.h) * 0.65 + a.radius;
+            if (dx * dx + dy * dy <= reach * reach) {
+              final speed = a.vx.abs() + a.vy.abs();
+              if (a.type == ActorType.mouse) {
+                hits += 14;
+              } else if (speed > 0.15) {
+                hits += 10;
               }
             }
           }
@@ -1505,6 +1600,489 @@ class ElementLabEngine {
     }
   }
 
+  // --- Dynamic Rigid-Body & AI Actor Simulation (Balls, Cheese, Mice, Cats) ---
+
+  bool _isSolidForActor(int x, int y) {
+    if (!inBounds(x, y)) return true;
+    final i = y * width + x;
+    if (_machineSolid[i] != 0) return true;
+    final e = SandElement.values[grid[i]];
+    return _isStaticSolid(e);
+  }
+
+  bool _actorCollidesAt(double cx, double cy, double r) {
+    const samples = [
+      (0.0, 1.0),
+      (0.0, -1.0),
+      (1.0, 0.0),
+      (-1.0, 0.0),
+      (0.707, 0.707),
+      (-0.707, 0.707),
+      (0.707, -0.707),
+      (-0.707, -0.707),
+    ];
+    for (final (ox, oy) in samples) {
+      final sx = (cx + ox * r).round();
+      final sy = (cy + oy * r).round();
+      if (_isSolidForActor(sx, sy)) return true;
+    }
+    return false;
+  }
+
+  void _stepActors() {
+    if (actors.isEmpty) return;
+    final removedIds = <String>{};
+
+    // 1. AI decisions, element interactions & machine forces
+    for (final a in actors) {
+      if (removedIds.contains(a.id)) continue;
+      if (a.alertTicks > 0) a.alertTicks--;
+      if (a.happyTicks > 0) a.happyTicks--;
+      if (a.portalCooldown > 0) a.portalCooldown--;
+
+      // Sample overlapping cellular elements
+      var waterHits = 0;
+      var fireHits = 0;
+      var acidHits = 0;
+      final rInt = a.radius.ceil();
+      final cxInt = a.x.round();
+      final cyInt = a.y.round();
+      for (var dy = -rInt; dy <= rInt; dy++) {
+        for (var dx = -rInt; dx <= rInt; dx++) {
+          final gx = cxInt + dx;
+          final gy = cyInt + dy;
+          if (!inBounds(gx, gy)) continue;
+          final e = getCell(gx, gy);
+          if (e == SandElement.water || e == SandElement.oil) {
+            waterHits++;
+          } else if (e == SandElement.fire || e == SandElement.lava) {
+            fireHits++;
+          } else if (e == SandElement.acid) {
+            acidHits++;
+          }
+        }
+      }
+
+      // Gravity & liquid buoyancy
+      if (waterHits >= 4) {
+        a.vy = a.vy * 0.86 - 0.06;
+        a.vx *= 0.92;
+        if (a.type == ActorType.cat && a.alertTicks < 20) {
+          // Cats hate water! Startled leap away!
+          a.vy = -1.75;
+          a.facing = -a.facing;
+          a.vx = a.facing * 1.1;
+          a.alertTicks = 45;
+          frameEvents.add(SimSoundEvent.springLaunch);
+        }
+      } else {
+        a.vy += 0.14;
+      }
+
+      // Fire/lava hazard reaction
+      if (fireHits >= 2) {
+        if (a.type == ActorType.cheese) {
+          a.health -= 0.04;
+          if (a.health <= 0) {
+            removedIds.add(a.id);
+            continue;
+          }
+        } else if (a.type == ActorType.mouse || a.type == ActorType.cat) {
+          if (a.alertTicks < 10) {
+            a.vy = -1.45;
+            a.facing = -a.facing;
+            a.vx = a.facing * 0.9;
+            a.alertTicks = 30;
+          }
+        }
+      }
+
+      if (acidHits >= 2 && a.type == ActorType.cheese) {
+        a.health -= 0.05;
+        if (a.health <= 0) {
+          removedIds.add(a.id);
+          continue;
+        }
+      }
+
+      // Machine forces on actors
+      _applyMachineForcesToActor(a);
+
+      // Creature AI (Mouse & Cat)
+      if (a.type == ActorType.mouse) {
+        _stepMouseAi(a, removedIds);
+      } else if (a.type == ActorType.cat) {
+        _stepCatAi(a);
+      } else if (a.type == ActorType.cheese) {
+        if (a.grounded) a.vx *= 0.84;
+      } else if (a.type == ActorType.ball) {
+        a.vx *= a.grounded ? 0.985 : 0.996;
+        // Nudge balls down slopes automatically (handles both steep and gentle ramps!)
+        if (a.grounded && a.vx.abs() < 0.45) {
+          final leftFree = !_actorCollidesAt(a.x - 1.8, a.y + 1.0, a.radius) ||
+              !_actorCollidesAt(a.x - 3.0, a.y + 1.2, a.radius);
+          final rightFree = !_actorCollidesAt(a.x + 1.8, a.y + 1.0, a.radius) ||
+              !_actorCollidesAt(a.x + 3.0, a.y + 1.2, a.radius);
+          if (rightFree && !leftFree) a.vx += 0.16;
+          if (leftFree && !rightFree) a.vx -= 0.16;
+        }
+      }
+
+      a.vx = a.vx.clamp(-3.4, 3.4);
+      a.vy = a.vy.clamp(-3.6, 3.6);
+
+      _moveActorWithCollisions(a);
+
+      if (a.type == ActorType.ball) {
+        a.rotation += a.vx / a.radius;
+      } else if (a.type == ActorType.mouse || a.type == ActorType.cat) {
+        a.animPhase += 0.15 + a.vx.abs() * 0.65;
+      }
+    }
+
+    // 2. Actor-to-actor collisions (balls knocking balls/cheese, cats batting balls)
+    for (var i = 0; i < actors.length; i++) {
+      final a = actors[i];
+      if (removedIds.contains(a.id)) continue;
+      for (var j = i + 1; j < actors.length; j++) {
+        final b = actors[j];
+        if (removedIds.contains(b.id)) continue;
+
+        final dx = b.x - a.x;
+        final dy = b.y - a.y;
+        final minDist = a.radius + b.radius;
+        final dist2 = dx * dx + dy * dy;
+        if (dist2 <= 0.0001 || dist2 >= minDist * minDist) continue;
+
+        final dist = math.sqrt(dist2);
+        final nx = dx / dist;
+        final ny = dy / dist;
+        final overlap = (minDist - dist) * 0.5;
+
+        if (a.type == ActorType.cat && b.type == ActorType.ball) {
+          b.vx += a.facing * 1.15;
+          b.vy -= 0.55;
+          frameEvents.add(SimSoundEvent.ballBounce);
+          continue;
+        }
+        if (b.type == ActorType.cat && a.type == ActorType.ball) {
+          a.vx += b.facing * 1.15;
+          a.vy -= 0.55;
+          frameEvents.add(SimSoundEvent.ballBounce);
+          continue;
+        }
+
+        if (a.type == ActorType.ball || b.type == ActorType.ball) {
+          if (!_actorCollidesAt(a.x - nx * overlap, a.y - ny * overlap, a.radius)) {
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+          }
+          if (!_actorCollidesAt(b.x + nx * overlap, b.y + ny * overlap, b.radius)) {
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+          }
+          final rvx = b.vx - a.vx;
+          final rvy = b.vy - a.vy;
+          final velAlongNormal = rvx * nx + rvy * ny;
+          if (velAlongNormal < 0) {
+            const restitution = 0.78;
+            final imp = -(1 + restitution) * velAlongNormal * 0.5;
+            a.vx -= imp * nx;
+            a.vy -= imp * ny;
+            b.vx += imp * nx;
+            b.vy += imp * ny;
+            if (velAlongNormal.abs() > 0.6) {
+              frameEvents.add(SimSoundEvent.ballBounce);
+            }
+          }
+        }
+      }
+    }
+
+    if (removedIds.isNotEmpty) {
+      actors.removeWhere((a) => removedIds.contains(a.id));
+    }
+  }
+
+  void _applyMachineForcesToActor(PhysicsActor a) {
+    for (final m in machines) {
+      switch (m.type) {
+        case MachineType.conveyor:
+          if (!m.isActive) continue;
+          final onTop = a.x + a.radius >= m.gx &&
+              a.x - a.radius <= m.gx + m.w &&
+              a.y + a.radius >= m.gy - 2.2 &&
+              a.y + a.radius <= m.gy + 2.5;
+          if (onTop) {
+            final dirSign = m.dir == MachineDirection.left ? -1.0 : 1.0;
+            a.vx += (dirSign * 0.85 - a.vx) * 0.25;
+          }
+
+        case MachineType.fan:
+          if (!m.isActive) continue;
+          const range = 36.0;
+          final dx = m.dir.dx;
+          final dy = m.dir.dy;
+          var inStream = false;
+          if (dx > 0) {
+            inStream = a.x >= m.gx + m.w &&
+                a.x <= m.gx + m.w + range &&
+                a.y + a.radius >= m.gy - 2 &&
+                a.y - a.radius <= m.gy + m.h + 2;
+          } else if (dx < 0) {
+            inStream = a.x <= m.gx &&
+                a.x >= m.gx - range &&
+                a.y + a.radius >= m.gy - 2 &&
+                a.y - a.radius <= m.gy + m.h + 2;
+          } else if (dy > 0) {
+            inStream = a.y >= m.gy + m.h &&
+                a.y <= m.gy + m.h + range &&
+                a.x + a.radius >= m.gx - 2 &&
+                a.x - a.radius <= m.gx + m.w + 2;
+          } else if (dy < 0) {
+            inStream = a.y <= m.gy &&
+                a.y >= m.gy - range &&
+                a.x + a.radius >= m.gx - 2 &&
+                a.x - a.radius <= m.gx + m.w + 2;
+          }
+          if (inStream) {
+            a.vx += dx * 0.28;
+            a.vy += dy * 0.26 - (dx != 0 ? 0.09 : 0.0);
+          }
+
+        case MachineType.launcher:
+          if (!m.isActive) continue;
+          final onPad = a.x + a.radius >= m.gx &&
+              a.x - a.radius <= m.gx + m.w &&
+              a.y + a.radius >= m.gy - 2.5 &&
+              a.y + a.radius <= m.gy + 2.0 &&
+              a.vy >= -0.2;
+          if (onPad) {
+            final lean = switch (m.dir) {
+              MachineDirection.right => 1.05,
+              MachineDirection.left => -1.05,
+              _ => 0.0,
+            };
+            a.vy = -2.65;
+            a.vx = a.vx * 0.5 + lean;
+            m.springBounce = 1.0;
+            frameEvents.add(SimSoundEvent.springLaunch);
+          }
+
+        case MachineType.portalIn:
+          if (a.portalCooldown > 0) continue;
+          final inside = a.x >= m.gx - 1 &&
+              a.x <= m.gx + m.w + 1 &&
+              a.y >= m.gy - 1 &&
+              a.y <= m.gy + m.h + 1;
+          if (inside) {
+            MachineNode? out;
+            for (final tid in m.targetIds) {
+              final cand = findMachineById(tid);
+              if (cand != null && cand.type == MachineType.portalOut) {
+                out = cand;
+                break;
+              }
+            }
+            out ??= machines
+                .where((other) => other.type == MachineType.portalOut)
+                .firstOrNull;
+            if (out != null) {
+              a.x = out.centerX;
+              a.y = (out.gy + out.h + a.radius + 1.0)
+                  .clamp(a.radius + 2.0, height - a.radius - 2.0);
+              a.portalCooldown = 28;
+              frameEvents.add(SimSoundEvent.portalWarp);
+            }
+          }
+
+        default:
+          break;
+      }
+    }
+  }
+
+  void _stepMouseAi(PhysicsActor mouse, Set<String> removedIds) {
+    // 1. Check for nearby Cats -> flee at high speed!
+    PhysicsActor? threatCat;
+    var bestCatDist2 = 30.0 * 30.0;
+    for (final other in actors) {
+      if (other.type != ActorType.cat || removedIds.contains(other.id)) continue;
+      final dx = other.x - mouse.x;
+      final dy = other.y - mouse.y;
+      final d2 = dx * dx + dy * dy;
+      if (d2 < bestCatDist2) {
+        bestCatDist2 = d2;
+        threatCat = other;
+      }
+    }
+
+    if (threatCat != null) {
+      mouse.alertTicks = 18;
+      mouse.facing = threatCat.x > mouse.x ? -1 : 1;
+      if (mouse.grounded) {
+        mouse.vx += (mouse.facing * 0.92 - mouse.vx) * 0.35;
+      }
+      return;
+    }
+
+    // 2. Look for Cheese -> scurry eagerly toward it and eat on arrival!
+    PhysicsActor? targetCheese;
+    var bestCheeseDist2 = 95.0 * 95.0;
+    for (final other in actors) {
+      if (other.type != ActorType.cheese || removedIds.contains(other.id)) continue;
+      final dx = other.x - mouse.x;
+      final dy = other.y - mouse.y;
+      final d2 = dx * dx + dy * dy;
+      if (d2 < bestCheeseDist2) {
+        bestCheeseDist2 = d2;
+        targetCheese = other;
+      }
+    }
+
+    if (targetCheese != null) {
+      final eatDist = mouse.radius + targetCheese.radius + 1.6;
+      if (bestCheeseDist2 <= eatDist * eatDist) {
+        removedIds.add(targetCheese.id);
+        mouse.happyTicks = 50;
+        mouse.vy = -0.9;
+        frameEvents.add(SimSoundEvent.cheeseEat);
+        return;
+      }
+      if ((targetCheese.x - mouse.x).abs() > 1.2) {
+        mouse.facing = targetCheese.x > mouse.x ? 1 : -1;
+      }
+      if (mouse.grounded) {
+        mouse.vx += (mouse.facing * 0.62 - mouse.vx) * 0.28;
+      }
+      return;
+    }
+
+    // 3. Calm patrol walk
+    if (mouse.grounded) {
+      mouse.vx += (mouse.facing * 0.32 - mouse.vx) * 0.2;
+    }
+  }
+
+  void _stepCatAi(PhysicsActor cat) {
+    if (cat.alertTicks > 0) {
+      if (cat.grounded) {
+        cat.vx += (cat.facing * 0.95 - cat.vx) * 0.3;
+      }
+      return;
+    }
+
+    // Look for a Mouse first, then a rolling Ball!
+    PhysicsActor? prey;
+    var bestDist2 = 75.0 * 75.0;
+    for (final other in actors) {
+      if (other.type == ActorType.mouse) {
+        final dx = other.x - cat.x;
+        final dy = other.y - cat.y;
+        final d2 = dx * dx + dy * dy;
+        if (d2 < bestDist2) {
+          bestDist2 = d2;
+          prey = other;
+        }
+      }
+    }
+
+    if (prey == null) {
+      var ballDist2 = 55.0 * 55.0;
+      for (final other in actors) {
+        if (other.type == ActorType.ball) {
+          final dx = other.x - cat.x;
+          final dy = other.y - cat.y;
+          final d2 = dx * dx + dy * dy;
+          if (d2 < ballDist2) {
+            ballDist2 = d2;
+            prey = other;
+          }
+        }
+      }
+    }
+
+    if (prey != null) {
+      if ((prey.x - cat.x).abs() > 1.5) {
+        cat.facing = prey.x > cat.x ? 1 : -1;
+      }
+      if (cat.grounded) {
+        cat.vx += (cat.facing * 0.66 - cat.vx) * 0.25;
+        if (prey.y < cat.y - 3 && (prey.x - cat.x).abs() < 16 && tick % 25 == 0) {
+          cat.vy = -1.35;
+        }
+      }
+    } else if (cat.grounded) {
+      cat.vx += (cat.facing * 0.2 - cat.vx) * 0.15;
+    }
+  }
+
+  void _moveActorWithCollisions(PhysicsActor a) {
+    final steps = math.max(
+      1,
+      math.max((a.vx.abs() * 2).ceil(), (a.vy.abs() * 2).ceil()),
+    );
+    final stepX = a.vx / steps;
+    final stepY = a.vy / steps;
+    a.grounded = false;
+
+    for (var s = 0; s < steps; s++) {
+      // Horizontal movement with 1-2 cell slope/step climbing
+      if (stepX != 0) {
+        final nextX = a.x + stepX;
+        if (!_actorCollidesAt(nextX, a.y, a.radius)) {
+          a.x = nextX;
+        } else if (!_actorCollidesAt(nextX, a.y - 1.2, a.radius)) {
+          a.x = nextX;
+          a.y -= 1.2;
+        } else if ((a.type == ActorType.mouse || a.type == ActorType.cat) &&
+            !_actorCollidesAt(nextX, a.y - 2.2, a.radius)) {
+          a.x = nextX;
+          a.y -= 2.2;
+        } else {
+          if (a.type == ActorType.ball) {
+            if (a.vx.abs() > 0.7) frameEvents.add(SimSoundEvent.ballBounce);
+            a.vx = -a.vx * 0.72;
+          } else if (a.type == ActorType.mouse || a.type == ActorType.cat) {
+            a.facing = -a.facing;
+            a.vx = a.facing * 0.25;
+          } else {
+            a.vx = -a.vx * 0.2;
+          }
+          break;
+        }
+      }
+
+      // Vertical movement
+      if (stepY != 0) {
+        final nextY = a.y + stepY;
+        if (!_actorCollidesAt(a.x, nextY, a.radius)) {
+          a.y = nextY;
+        } else {
+          if (stepY > 0) {
+            a.grounded = true;
+            if (a.type == ActorType.ball && a.vy > 0.55) {
+              frameEvents.add(SimSoundEvent.ballBounce);
+              a.vy = -a.vy * 0.62;
+            } else {
+              a.vy = 0;
+            }
+          } else {
+            a.vy = a.type == ActorType.ball ? -a.vy * 0.55 : 0;
+          }
+          break;
+        }
+      }
+    }
+
+    if (!a.grounded && _actorCollidesAt(a.x, a.y + 0.6, a.radius)) {
+      a.grounded = true;
+    }
+
+    a.x = a.x.clamp(a.radius + 2.0, width - a.radius - 2.0);
+    a.y = a.y.clamp(a.radius + 2.0, height - a.radius - 2.0);
+  }
+
   // --- Diamond Goal evaluation ---
 
   void _stepDiamond() {
@@ -1513,7 +2091,22 @@ class ElementLabEngine {
     d.sparklePhase += 0.08;
     if (d.unlocked) return;
 
-    if (d.type == DiamondGoalType.power) {
+    if (d.type == DiamondGoalType.ball) {
+      var ballTouched = false;
+      for (final a in actors) {
+        if (a.type != ActorType.ball) continue;
+        final dx = a.x - d.gx;
+        final dy = a.y - d.gy;
+        final reach = d.radius + a.radius + 1.5;
+        if (dx * dx + dy * dy <= reach * reach) {
+          ballTouched = true;
+          break;
+        }
+      }
+      if (ballTouched) {
+        d.currentAmount = (d.currentAmount + 4.0).clamp(0.0, d.targetAmount);
+      }
+    } else if (d.type == DiamondGoalType.power) {
       if (d.requiredTriggerIds.isEmpty) return;
       var activeCount = 0;
       for (final id in d.requiredTriggerIds) {
@@ -1544,7 +2137,7 @@ class ElementLabEngine {
             DiamondGoalType.fire =>
               e == SandElement.fire || e == SandElement.lava || e == SandElement.steam,
             DiamondGoalType.plant => e == SandElement.plant,
-            DiamondGoalType.power => false,
+            DiamondGoalType.power || DiamondGoalType.ball => false,
           };
           if (matches) {
             hits++;

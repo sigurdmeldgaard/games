@@ -15,6 +15,7 @@ class ElementLabPainter extends CustomPainter {
     required this.hoverCell,
     required this.brushRadius,
     required this.selectedMachineType,
+    required this.selectedActorType,
     required this.eraserMode,
   });
 
@@ -25,6 +26,7 @@ class ElementLabPainter extends CustomPainter {
   final math.Point<int>? hoverCell;
   final int brushRadius;
   final MachineType? selectedMachineType;
+  final ActorType? selectedActorType;
   final bool eraserMode;
 
   @override
@@ -65,6 +67,11 @@ class ElementLabPainter extends CustomPainter {
     // 5. Machine contraptions
     for (final m in engine.machines) {
       _paintMachine(canvas, m, sx, sy);
+    }
+
+    // 5b. Dynamic physics actors (Balls, Cheese, Mice, Cats)
+    for (final a in engine.actors) {
+      _paintActor(canvas, a, sx, sy);
     }
 
     // 6. Diamond Goal
@@ -654,6 +661,269 @@ class ElementLabPainter extends CustomPainter {
     }
   }
 
+  void _paintActor(Canvas canvas, PhysicsActor a, double sx, double sy) {
+    final center = Offset(a.x * sx, a.y * sy);
+    final r = a.radius * math.min(sx, sy);
+
+    switch (a.type) {
+      case ActorType.ball:
+        _paintBall(canvas, a, center, r);
+      case ActorType.cheese:
+        _paintCheese(canvas, center, r);
+      case ActorType.mouse:
+        _paintMouse(canvas, a, center, r);
+      case ActorType.cat:
+        _paintCat(canvas, a, center, r);
+    }
+
+    // Cartoon emotion indicator (! when startled/scared, heart when eating cheese)
+    if (a.alertTicks > 0) {
+      final badgePos = Offset(center.dx, center.dy - r * 1.45);
+      canvas.drawCircle(
+        badgePos,
+        math.max(4.5, r * 0.42),
+        Paint()..color = const Color(0xFFEF4444),
+      );
+      canvas.drawLine(
+        Offset(badgePos.dx, badgePos.dy - r * 0.24),
+        Offset(badgePos.dx, badgePos.dy + r * 0.05),
+        Paint()
+          ..color = Colors.white
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawCircle(
+        Offset(badgePos.dx, badgePos.dy + r * 0.2),
+        1.2,
+        Paint()..color = Colors.white,
+      );
+    } else if (a.happyTicks > 0) {
+      final badgePos = Offset(
+        center.dx,
+        center.dy - r * (1.4 + (50 - a.happyTicks) * 0.015),
+      );
+      canvas.drawCircle(
+        badgePos,
+        math.max(4.0, r * 0.36),
+        Paint()..color = const Color(0xFFF472B6),
+      );
+    }
+  }
+
+  void _paintBall(Canvas canvas, PhysicsActor a, Offset c, double r) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(a.rotation);
+
+    // Vibrant orange-red bouncy sports ball with highlight & rotating stripe
+    final rect = Rect.fromCircle(center: Offset.zero, radius: r);
+    canvas.drawCircle(
+      Offset.zero,
+      r,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.35, -0.35),
+          colors: [Color(0xFFFDE047), Color(0xFFF97316), Color(0xFFDC2626)],
+        ).createShader(rect),
+    );
+    // Rotating seams so spin is clearly visible!
+    final seamPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.78)
+      ..strokeWidth = math.max(1.3, r * 0.14)
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(Offset(-r * 0.92, 0), Offset(r * 0.92, 0), seamPaint);
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset.zero, radius: r * 0.6),
+      -math.pi / 2,
+      math.pi,
+      false,
+      seamPaint,
+    );
+    canvas.drawCircle(
+      Offset.zero,
+      r,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    canvas.restore();
+  }
+
+  void _paintCheese(Canvas canvas, Offset c, double r) {
+    // Golden Swiss cheese wedge with cute holes!
+    final path = Path()
+      ..moveTo(c.dx - r * 1.05, c.dy + r * 0.75)
+      ..lineTo(c.dx + r * 1.1, c.dy + r * 0.75)
+      ..lineTo(c.dx + r * 0.75, c.dy - r * 0.85)
+      ..lineTo(c.dx - r * 1.05, c.dy + r * 0.05)
+      ..close();
+
+    canvas.drawPath(path, Paint()..color = const Color(0xFFFACC15));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xFFCA8A04)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+    // Swiss cheese holes
+    final holePaint = Paint()..color = const Color(0xFFD97706);
+    canvas.drawCircle(Offset(c.dx - r * 0.25, c.dy + r * 0.25), r * 0.22, holePaint);
+    canvas.drawCircle(Offset(c.dx + r * 0.35, c.dy + r * 0.32), r * 0.16, holePaint);
+    canvas.drawCircle(Offset(c.dx + r * 0.3, c.dy - r * 0.18), r * 0.17, holePaint);
+  }
+
+  void _paintMouse(Canvas canvas, PhysicsActor a, Offset c, double r) {
+    final dir = a.facing.toDouble();
+    final wiggle = math.sin(a.animPhase) * r * 0.28;
+
+    // Pink wiggly tail behind body
+    final tailPath = Path()
+      ..moveTo(c.dx - dir * r * 0.85, c.dy + r * 0.15)
+      ..quadraticBezierTo(
+        c.dx - dir * r * 1.55,
+        c.dy - r * 0.3 + wiggle,
+        c.dx - dir * r * 1.95,
+        c.dy - r * 0.15 - wiggle * 0.6,
+      );
+    canvas.drawPath(
+      tailPath,
+      Paint()
+        ..color = const Color(0xFFF472B6)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.5, r * 0.18)
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Little scurrying feet
+    final step = math.sin(a.animPhase * 1.6) * r * 0.22;
+    final footPaint = Paint()..color = const Color(0xFFF9A8D4);
+    canvas.drawCircle(Offset(c.dx - r * 0.35 + step, c.dy + r * 0.78), r * 0.2, footPaint);
+    canvas.drawCircle(Offset(c.dx + r * 0.35 - step, c.dy + r * 0.78), r * 0.2, footPaint);
+
+    // Plump grey mouse body
+    canvas.drawOval(
+      Rect.fromCenter(center: c, width: r * 2.05, height: r * 1.45),
+      Paint()..color = const Color(0xFFCBD5E1),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: c, width: r * 2.05, height: r * 1.45),
+      Paint()
+        ..color = const Color(0xFF64748B)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+
+    // Big round ear with pink inner
+    final earPos = Offset(c.dx + dir * r * 0.22, c.dy - r * 0.62);
+    canvas.drawCircle(earPos, r * 0.44, Paint()..color = const Color(0xFF94A3B8));
+    canvas.drawCircle(earPos, r * 0.26, Paint()..color = const Color(0xFFF9A8D4));
+
+    // Bright dark eye + cute pink nose
+    canvas.drawCircle(
+      Offset(c.dx + dir * r * 0.56, c.dy - r * 0.12),
+      r * 0.16,
+      Paint()..color = const Color(0xFF0F172A),
+    );
+    canvas.drawCircle(
+      Offset(c.dx + dir * r * 1.0, c.dy + r * 0.04),
+      r * 0.2,
+      Paint()..color = const Color(0xFFF472B6),
+    );
+  }
+
+  void _paintCat(Canvas canvas, PhysicsActor a, Offset c, double r) {
+    final dir = a.facing.toDouble();
+    final swish = math.sin(a.animPhase * 0.9) * r * 0.3;
+
+    // Swishing curved orange tail
+    final tailPath = Path()
+      ..moveTo(c.dx - dir * r * 0.8, c.dy + r * 0.15)
+      ..quadraticBezierTo(
+        c.dx - dir * r * 1.55,
+        c.dy - r * 0.75 + swish,
+        c.dx - dir * r * 1.15,
+        c.dy - r * 1.15,
+      );
+    canvas.drawPath(
+      tailPath,
+      Paint()
+        ..color = const Color(0xFFEA580C)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(2.4, r * 0.28)
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Paws
+    final step = math.sin(a.animPhase * 1.4) * r * 0.25;
+    final pawPaint = Paint()..color = const Color(0xFFFFEDD5);
+    canvas.drawCircle(Offset(c.dx - r * 0.45 + step, c.dy + r * 0.8), r * 0.24, pawPaint);
+    canvas.drawCircle(Offset(c.dx + r * 0.45 - step, c.dy + r * 0.8), r * 0.24, pawPaint);
+
+    // Orange tabby body
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(c.dx - dir * r * 0.12, c.dy + r * 0.18),
+        width: r * 1.85,
+        height: r * 1.35,
+      ),
+      Paint()..color = const Color(0xFFFB923C),
+    );
+
+    // Round cat head
+    final headC = Offset(c.dx + dir * r * 0.48, c.dy - r * 0.18);
+    final headR = r * 0.62;
+    // Pointy cat ears
+    final earPaint = Paint()..color = const Color(0xFFEA580C);
+    final ear1 = Path()
+      ..moveTo(headC.dx - headR * 0.65, headC.dy - headR * 0.45)
+      ..lineTo(headC.dx - headR * 0.35, headC.dy - headR * 1.35)
+      ..lineTo(headC.dx + headR * 0.05, headC.dy - headR * 0.75)
+      ..close();
+    final ear2 = Path()
+      ..moveTo(headC.dx + headR * 0.1, headC.dy - headR * 0.75)
+      ..lineTo(headC.dx + headR * 0.55, headC.dy - headR * 1.32)
+      ..lineTo(headC.dx + headR * 0.75, headC.dy - headR * 0.4)
+      ..close();
+    canvas.drawPath(ear1, earPaint);
+    canvas.drawPath(ear2, earPaint);
+
+    canvas.drawCircle(headC, headR, Paint()..color = const Color(0xFFFB923C));
+
+    // Bright green cat eye & pink triangle nose
+    canvas.drawCircle(
+      Offset(headC.dx + dir * headR * 0.32, headC.dy - headR * 0.1),
+      headR * 0.22,
+      Paint()..color = const Color(0xFF4ADE80),
+    );
+    canvas.drawCircle(
+      Offset(headC.dx + dir * headR * 0.36, headC.dy - headR * 0.1),
+      headR * 0.11,
+      Paint()..color = const Color(0xFF0F172A),
+    );
+    canvas.drawCircle(
+      Offset(headC.dx + dir * headR * 0.82, headC.dy + headR * 0.15),
+      headR * 0.16,
+      Paint()..color = const Color(0xFFF472B6),
+    );
+
+    // Whiskers
+    final whiskerPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.75)
+      ..strokeWidth = 1.0;
+    canvas.drawLine(
+      Offset(headC.dx + dir * headR * 0.55, headC.dy + headR * 0.15),
+      Offset(headC.dx + dir * headR * 1.35, headC.dy + headR * 0.02),
+      whiskerPaint,
+    );
+    canvas.drawLine(
+      Offset(headC.dx + dir * headR * 0.55, headC.dy + headR * 0.25),
+      Offset(headC.dx + dir * headR * 1.32, headC.dy + headR * 0.38),
+      whiskerPaint,
+    );
+  }
+
   void _paintDiamond(Canvas canvas, DiamondGoal d, double sx, double sy) {
     final center = Offset(d.gx * sx, d.gy * sy);
     final r = d.radius * math.min(sx, sy);
@@ -796,6 +1066,26 @@ class ElementLabPainter extends CustomPainter {
     double sx,
     double sy,
   ) {
+    if (selectedActorType != null) {
+      final at = selectedActorType!;
+      final center = Offset((cell.x + 0.5) * sx, (cell.y + 0.5) * sy);
+      final r = at.radius * math.min(sx, sy);
+      canvas.drawCircle(
+        center,
+        r,
+        Paint()..color = at.accent.withValues(alpha: 0.28),
+      );
+      canvas.drawCircle(
+        center,
+        r,
+        Paint()
+          ..color = at.accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0,
+      );
+      return;
+    }
+
     if (selectedMachineType != null) {
       final mt = selectedMachineType!;
       final gx = (cell.x - mt.defaultW ~/ 2)
