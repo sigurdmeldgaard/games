@@ -8,7 +8,6 @@ import '../../core/app_theme.dart';
 import '../../core/game_models.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/difficulty_bar.dart';
 import '../../core/widgets/game_scaffold.dart';
 
@@ -51,7 +50,7 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
   int _streak = 0;
   int _fuel = 0;
   int _missions = 0;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
 
   int? _pickedChoice;
   bool? _pickedCorrect;
@@ -212,7 +211,7 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
 
       if (_fuel >= _missionGoal) {
         _missions += 1;
-        _confettiKey += 1;
+        _celebrationKey += 1;
         _missionLaunched = true;
         PlayBoxStorage.instance.addStars(
           _gameId,
@@ -274,6 +273,7 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
         title: 'Matematik-raket',
         accentColor: const Color(0xFF8338EC),
         darkBackground: true,
+        celebrationKey: _celebrationKey,
         onRestart: _resetSession,
         trailing: [
           StatPill(
@@ -526,7 +526,6 @@ class _MathRocketsGameState extends State<MathRocketsGame> {
                   ),
                 ),
               ),
-            ConfettiOverlay(burstKey: _confettiKey),
           ],
         ),
       ),

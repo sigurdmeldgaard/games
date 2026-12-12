@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_theme.dart';
+import '../core/celebration_prefs.dart';
 import '../core/game_models.dart';
 import '../core/sound_engine.dart';
 import '../core/storage.dart';
+import '../core/widgets/celebration_stage.dart';
 import '../games/game_registry.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -14,7 +16,9 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final GlobalKey<CelebrationStageState> _celebrationStageKey = GlobalKey();
   GameCategory _selectedCategory = GameCategory.all;
+  bool _showCelebrationPicker = false;
 
   List<GameDefinition> get _visibleGames {
     if (_selectedCategory == GameCategory.all) {
@@ -41,7 +45,9 @@ class _HomeScreenState extends State<HomeScreen> {
       GameRegistry.games.map((g) => g.id),
     );
 
-    return Scaffold(
+    return CelebrationStage(
+      key: _celebrationStageKey,
+      child: Scaffold(
       backgroundColor: AppTheme.background,
       body: SafeArea(
         child: Center(
@@ -127,6 +133,39 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
+                            Tooltip(
+                              message: 'Fejringseffekter',
+                              child: Material(
+                                color: _showCelebrationPicker
+                                    ? const Color(0xFF8338EC)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                elevation: 1,
+                                shadowColor:
+                                    Colors.black.withValues(alpha: 0.08),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(16),
+                                  onTap: () {
+                                    SoundEngine.instance.playClick();
+                                    setState(() {
+                                      _showCelebrationPicker =
+                                          !_showCelebrationPicker;
+                                    });
+                                  },
+                                  child: SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: Icon(
+                                      Icons.auto_awesome_rounded,
+                                      color: _showCelebrationPicker
+                                          ? Colors.white
+                                          : const Color(0xFF8338EC),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             ValueListenableBuilder<bool>(
                               valueListenable: SoundEngine.instance.muted,
                               builder: (context, muted, _) {
@@ -155,6 +194,18 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ],
                         ),
+                        if (_showCelebrationPicker) ...[
+                          const SizedBox(height: 14),
+                          _CelebrationPickerCard(
+                            onTrigger: (style) {
+                              CelebrationPrefs.instance.setPinnedStyle(style);
+                              SoundEngine.instance.playWin();
+                              _celebrationStageKey.currentState?.trigger(
+                                style: style,
+                              );
+                            },
+                          ),
+                        ],
                         const SizedBox(height: 18),
                         // Category filter strip
                         SingleChildScrollView(
@@ -256,6 +307,154 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
+        ),
+      ),
+      ),
+    );
+  }
+}
+
+class _CelebrationPickerCard extends StatelessWidget {
+  const _CelebrationPickerCard({
+    required this.onTrigger,
+  });
+
+  final ValueChanged<CelebrationStyle?> onTrigger;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<CelebrationStyle?>(
+      valueListenable: CelebrationPrefs.instance.pinnedStyle,
+      builder: (context, pinned, _) {
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF8338EC).withValues(alpha: 0.12),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+            border: Border.all(
+              color: const Color(0xFF8338EC).withValues(alpha: 0.16),
+              width: 1.5,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 18,
+                    color: Color(0xFF8338EC),
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'Fejringseffekter',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Tryk for at teste & vælge',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.ink.withValues(alpha: 0.55),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _EffectChip(
+                    emoji: '🎲',
+                    label: 'Tilfældig mix',
+                    selected: pinned == null,
+                    accent: const Color(0xFF8338EC),
+                    onTap: () => onTrigger(null),
+                  ),
+                  for (final style in CelebrationStyle.values)
+                    _EffectChip(
+                      emoji: style.emoji,
+                      label: style.label,
+                      selected: pinned == style,
+                      accent: const Color(0xFFFF6B6B),
+                      onTap: () => onTrigger(style),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EffectChip extends StatelessWidget {
+  const _EffectChip({
+    required this.emoji,
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String emoji;
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? accent : const Color(0xFFF6F2EA),
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.28),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(emoji, style: const TextStyle(fontSize: 15)),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: selected ? Colors.white : AppTheme.ink,
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_theme.dart';
 import '../sound_engine.dart';
+import 'celebration_stage.dart';
 
 class GameScaffold extends StatelessWidget {
   const GameScaffold({
@@ -12,6 +13,7 @@ class GameScaffold extends StatelessWidget {
     this.trailing = const [],
     this.onRestart,
     this.darkBackground = false,
+    this.celebrationKey = 0,
   });
 
   final String title;
@@ -20,6 +22,7 @@ class GameScaffold extends StatelessWidget {
   final List<Widget> trailing;
   final VoidCallback? onRestart;
   final bool darkBackground;
+  final int celebrationKey;
 
   @override
   Widget build(BuildContext context) {
@@ -29,8 +32,10 @@ class GameScaffold extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.12)
         : Colors.white;
 
-    return Scaffold(
-      backgroundColor: bg,
+    return CelebrationStage(
+      burstKey: celebrationKey,
+      child: Scaffold(
+        backgroundColor: bg,
       body: SafeArea(
         child: Column(
           children: [
@@ -97,6 +102,7 @@ class GameScaffold extends StatelessWidget {
             Expanded(child: body),
           ],
         ),
+      ),
       ),
     );
   }

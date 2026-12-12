@@ -8,7 +8,6 @@ import '../../core/app_theme.dart';
 import '../../core/game_models.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/difficulty_bar.dart';
 import '../../core/widgets/game_scaffold.dart';
 
@@ -101,7 +100,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
   int _score = 0;
   int _bestScore = 0;
   int _lives = 4;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
 
   bool _launched = false;
   bool _gameOver = false;
@@ -403,7 +402,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
       }
     } else if (_bricks.isEmpty) {
       _level += 1;
-      _confettiKey += 1;
+      _celebrationKey += 1;
       PlayBoxStorage.instance.addStars(_gameId, 1);
       SoundEngine.instance.playWin();
       _loadLevel(_level);
@@ -490,6 +489,7 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
         title: 'Klods-knuser',
         accentColor: const Color(0xFFEF476F),
         darkBackground: true,
+        celebrationKey: _celebrationKey,
         onRestart: _startNewGame,
         trailing: [
           StatPill(
@@ -669,7 +669,6 @@ class _BrickBreakerGameState extends State<BrickBreakerGame>
                 ),
               ],
             ),
-            ConfettiOverlay(burstKey: _confettiKey),
           ],
         ),
       ),

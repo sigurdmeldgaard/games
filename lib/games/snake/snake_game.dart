@@ -9,7 +9,6 @@ import '../../core/app_theme.dart';
 import '../../core/game_models.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/difficulty_bar.dart';
 import '../../core/widgets/game_scaffold.dart';
 
@@ -111,7 +110,7 @@ class _SnakeGameState extends State<SnakeGame>
 
   int _score = 0;
   int _bestScore = 0;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
   bool _started = false;
   bool _gameOver = false;
   bool _paused = false;
@@ -210,7 +209,7 @@ class _SnakeGameState extends State<SnakeGame>
     }
     if (free.isEmpty) {
       _gameOver = true;
-      _confettiKey += 1;
+      _celebrationKey += 1;
       SoundEngine.instance.playWin();
       return;
     }
@@ -449,7 +448,7 @@ class _SnakeGameState extends State<SnakeGame>
       if (k == _BonusKind.star ||
           k == _BonusKind.diamond ||
           k == _BonusKind.rainbow) {
-        _confettiKey += 1;
+        _celebrationKey += 1;
       }
       if (k == _BonusKind.diamond) {
         PlayBoxStorage.instance.addStars(_gameId, 1);
@@ -522,6 +521,7 @@ class _SnakeGameState extends State<SnakeGame>
       child: GameScaffold(
         title: 'Slange-spil',
         accentColor: const Color(0xFF06D6A0),
+        celebrationKey: _celebrationKey,
         onRestart: _resetGame,
         trailing: [
           StatPill(
@@ -709,7 +709,6 @@ class _SnakeGameState extends State<SnakeGame>
                 ),
               ],
             ),
-            ConfettiOverlay(burstKey: _confettiKey),
           ],
         ),
       ),

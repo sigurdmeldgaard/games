@@ -8,7 +8,6 @@ import '../../core/app_theme.dart';
 import '../../core/game_models.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/difficulty_bar.dart';
 import '../../core/widgets/game_scaffold.dart';
 
@@ -41,7 +40,7 @@ class _MazeGameState extends State<MazeGame> {
 
   int _steps = 0;
   int _mazesCleared = 0;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
   bool _won = false;
 
   int get _size => switch (_difficulty) {
@@ -160,7 +159,7 @@ class _MazeGameState extends State<MazeGame> {
     if (_player == _goal) {
       _won = true;
       _mazesCleared += 1;
-      _confettiKey += 1;
+      _celebrationKey += 1;
       PlayBoxStorage.instance.setInt('${_gameId}_cleared', _mazesCleared);
       PlayBoxStorage.instance.addStars(
         _gameId,
@@ -255,6 +254,7 @@ class _MazeGameState extends State<MazeGame> {
         title: 'Labyrint',
         accentColor: const Color(0xFF0096C7),
         darkBackground: _flashlightMode,
+        celebrationKey: _celebrationKey,
         onRestart: _generateMaze,
         trailing: [
           StatPill(
@@ -492,7 +492,6 @@ class _MazeGameState extends State<MazeGame> {
                 ),
               ],
             ),
-            ConfettiOverlay(burstKey: _confettiKey),
           ],
         ),
       ),

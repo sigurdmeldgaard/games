@@ -7,7 +7,6 @@ import 'package:flutter/rendering.dart';
 import '../../core/app_theme.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/game_scaffold.dart';
 import 'coloring_models.dart';
 import 'coloring_templates.dart';
@@ -123,7 +122,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   String _selectedSticker = _stickers.first;
   double _brushFactor = 0.022;
   ColoringStroke? _activeStroke;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
   double _zoomScale = 1.0;
   Size _lastCanvasSize = const Size(360, 360);
 
@@ -409,7 +408,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
       );
       PlayBoxStorage.instance.addStars(_gameId, 1);
       SoundEngine.instance.playWin();
-      setState(() => _confettiKey += 1);
+      setState(() => _celebrationKey += 1);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -440,6 +439,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
     return GameScaffold(
       title: 'Prinsesse-malebog',
       accentColor: const Color(0xFFFF4D94),
+      celebrationKey: _celebrationKey,
       trailing: _showGallery
           ? [
               Material(
@@ -493,12 +493,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                 icon: const Icon(Icons.download_rounded),
               ),
             ],
-      body: Stack(
-        children: [
-          _showGallery ? _buildGalleryView() : _buildStudioView(),
-          ConfettiOverlay(burstKey: _confettiKey),
-        ],
-      ),
+      body: _showGallery ? _buildGalleryView() : _buildStudioView(),
     );
   }
 

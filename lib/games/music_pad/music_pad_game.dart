@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import '../../core/app_theme.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/game_scaffold.dart';
 
 class MusicPadGame extends StatefulWidget {
@@ -96,7 +95,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
   int _echoBest = 0;
   int? _demoHeartBar;
   String _echoStatus = 'Tryk Start for at spille Melodi-ekko!';
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
   int? _lastGlideBar;
 
   @override
@@ -196,7 +195,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
         _songStep += 1;
         if (_songStep >= guide.notes.length) {
           _songStep = 0;
-          _confettiKey += 1;
+          _celebrationKey += 1;
           PlayBoxStorage.instance.addStars(_gameId, 1);
         }
       });
@@ -261,7 +260,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
         if (_echoLives < _maxLives) {
           _echoLives += 1;
           gainedLife = true;
-          _confettiKey += 1;
+          _celebrationKey += 1;
           SoundEngine.instance.playBonus();
         }
       }
@@ -274,7 +273,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
           PlayBoxStorage.instance.recordHighScore(_gameId, cleared);
         }
         if (cleared % 3 == 0) {
-          _confettiKey += 1;
+          _celebrationKey += 1;
           PlayBoxStorage.instance.addStars(_gameId, 1);
         }
         final token = _echoSessionToken;
@@ -364,6 +363,7 @@ class _MusicPadGameState extends State<MusicPadGame> {
       child: GameScaffold(
         title: 'Regnbue-musik',
         accentColor: const Color(0xFF06D6A0),
+        celebrationKey: _celebrationKey,
         trailing: [
           if (_echoMode) ...[
             StatPill(
@@ -717,7 +717,6 @@ class _MusicPadGameState extends State<MusicPadGame> {
                 ),
               ],
             ),
-            ConfettiOverlay(burstKey: _confettiKey),
           ],
         ),
       ),

@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_theme.dart';
+import 'core/widgets/celebration_stage.dart';
 import 'home/home_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  CelebrationShaders.preload();
   runApp(const PlayBoxApp());
 }
 

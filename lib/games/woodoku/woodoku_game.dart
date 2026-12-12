@@ -7,7 +7,6 @@ import '../../core/app_theme.dart';
 import '../../core/game_models.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/difficulty_bar.dart';
 import '../../core/widgets/game_scaffold.dart';
 import 'woodoku_engine.dart';
@@ -58,7 +57,7 @@ class _WoodokuGameState extends State<WoodokuGame>
   final ValueNotifier<Offset?> _dragPos = ValueNotifier<Offset?>(null);
 
   int _bestScore = 0;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
 
   // Dragging state
   int? _draggingIndex;
@@ -325,7 +324,7 @@ class _WoodokuGameState extends State<WoodokuGame>
       _clearAnim.forward(from: 0);
 
       if (result.comboCount >= 2) {
-        _confettiKey += 1;
+        _celebrationKey += 1;
         PlayBoxStorage.instance.addStars(_gameId, result.comboCount >= 3 ? 2 : 1);
         SoundEngine.instance.playWin();
       } else if (result.streakCount >= 2) {
@@ -381,6 +380,7 @@ class _WoodokuGameState extends State<WoodokuGame>
     return GameScaffold(
       title: 'Trædoku',
       accentColor: const Color(0xFFB4692E),
+      celebrationKey: _celebrationKey,
       onRestart: _startNewGame,
       trailing: [
         StatPill(
@@ -871,7 +871,6 @@ class _WoodokuGameState extends State<WoodokuGame>
           // Floating full-scale dragged wooden piece overlay (GPU-translated)
           if (_draggingIndex != null && _engine.tray[_draggingIndex!] != null)
             _buildDraggedPieceOverlay(),
-          ConfettiOverlay(burstKey: _confettiKey),
         ],
       ),
     );

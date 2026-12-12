@@ -8,7 +8,6 @@ import '../../core/app_theme.dart';
 import '../../core/game_models.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/difficulty_bar.dart';
 import '../../core/widgets/game_scaffold.dart';
 
@@ -117,7 +116,7 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
 
   int _solved = 0;
   int _score = 0;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
   bool _wrongFlash = false;
   bool _solvedWord = false;
   Timer? _advanceTimer;
@@ -225,7 +224,7 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
       _solvedWord = true;
       _solved += 1;
       _score += _current.word.length * 10;
-      _confettiKey += 1;
+      _celebrationKey += 1;
       PlayBoxStorage.instance.recordHighScore(_gameId, _score);
       PlayBoxStorage.instance.addStars(_gameId, 1);
       SoundEngine.instance.playWin();
@@ -265,6 +264,7 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
       child: GameScaffold(
         title: 'Ord-rod',
         accentColor: const Color(0xFFFF9F1C),
+        celebrationKey: _celebrationKey,
         onRestart: () => _startDifficulty(_difficulty),
         trailing: [
           StatPill(
@@ -468,7 +468,6 @@ class _WordScrambleGameState extends State<WordScrambleGame> {
                 ),
               ),
             ),
-            ConfettiOverlay(burstKey: _confettiKey),
           ],
         ),
       ),

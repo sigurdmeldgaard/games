@@ -19,3 +19,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/celebration_fx.frag
+    - shaders/celebration_warp.frag

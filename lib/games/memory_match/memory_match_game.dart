@@ -7,7 +7,6 @@ import '../../core/app_theme.dart';
 import '../../core/game_models.dart';
 import '../../core/sound_engine.dart';
 import '../../core/storage.dart';
-import '../../core/widgets/confetti_overlay.dart';
 import '../../core/widgets/difficulty_bar.dart';
 import '../../core/widgets/game_scaffold.dart';
 
@@ -64,7 +63,7 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
 
   int _moves = 0;
   int _matchedPairs = 0;
-  int _confettiKey = 0;
+  int _celebrationKey = 0;
   bool _won = false;
   Timer? _mismatchTimer;
 
@@ -174,7 +173,7 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
 
   void _handleWin() {
     _won = true;
-    _confettiKey += 1;
+    _celebrationKey += 1;
     final stars = _earnedStars();
     PlayBoxStorage.instance.addStars(_gameId, stars);
     final score = math.max(10, _pairCount * 25 - _moves * 3);
@@ -200,6 +199,7 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
     return GameScaffold(
       title: 'Vendespil',
       accentColor: const Color(0xFF118AB2),
+      celebrationKey: _celebrationKey,
       onRestart: _setupBoard,
       trailing: [
         StatPill(
@@ -389,7 +389,6 @@ class _MemoryMatchGameState extends State<MemoryMatchGame> {
                 ),
               ),
             ),
-          ConfettiOverlay(burstKey: _confettiKey),
         ],
       ),
     );
