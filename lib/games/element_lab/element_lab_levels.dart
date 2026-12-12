@@ -7,8 +7,9 @@ class ElementLabLevel {
     required this.number,
     required this.title,
     required this.hint,
-    required this.allowedElements,
     required this.setup,
+    this.allowedElements = const [],
+    this.elementBudget,
     this.placeableMachines = const {},
     this.placeableActors = const {},
     this.canWire = false,
@@ -20,6 +21,7 @@ class ElementLabLevel {
   final String title;
   final String hint;
   final List<SandElement> allowedElements;
+  final int? elementBudget;
   final Map<MachineType, int> placeableMachines;
   final Map<ActorType, int> placeableActors;
   final bool canWire;
@@ -43,20 +45,21 @@ class SandboxPreset {
 
 class ElementLabLevels {
   static final List<ElementLabLevel> levels = [
-    // Level 1: Waterfall bridge
+    // Level 1: Bridge the Waterfall (NO water paint! Build a bridge/conveyor & press START!)
     ElementLabLevel(
       id: 'level_1_waterfall',
       number: 1,
       title: 'Vandfaldet',
-      hint: 'Tegn en bro af Træ så vandet løber over til diamanten!',
-      allowedElements: const [
-        SandElement.wood,
-        SandElement.stone,
-        SandElement.water,
-      ],
+      hint: 'Byg en bro af Træ (eller sæt båndet) over kløften og tryk START!',
+      allowedElements: const [SandElement.wood],
+      elementBudget: 260,
+      placeableMachines: const {MachineType.conveyor: 1},
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
+        e.elementBudget = 260;
+        // Protect diamond vault on the right
+        e.addNoBuildZone(78, 38, 38, 38, label: 'Låst');
         // Water emitter at upper left
         e.addMachine(
           id: 'pipe1',
@@ -70,170 +73,109 @@ class ElementLabLevels {
         );
         // Sloped upper chute
         e.drawLine(8, 22, 44, 34, 2, SandElement.bedrock);
-        // Receiving chute into diamond chalice
-        e.drawLine(72, 44, 96, 56, 2, SandElement.bedrock);
-        // Diamond cup walls
-        e.fillRect(92, 56, 3, 14, SandElement.bedrock);
-        e.fillRect(108, 52, 3, 18, SandElement.bedrock);
-        e.fillRect(92, 68, 19, 3, SandElement.bedrock);
-        e.diamond = DiamondGoal(
-          gx: 101,
-          gy: 62,
-          radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 30,
-        );
-      },
-    ),
-
-    // Level 2: Ice Prison
-    ElementLabLevel(
-      id: 'level_2_ice_prison',
-      number: 2,
-      title: 'Is-fængslet',
-      hint: 'Smelt isen med Ild eller Lava så vandet frigøres til diamanten!',
-      allowedElements: const [
-        SandElement.fire,
-        SandElement.oil,
-        SandElement.lava,
-      ],
-      setup: (e) {
-        e.clearAll();
-        e.addBorderWalls();
-        // Upper tank walls
-        e.fillRect(32, 10, 3, 24, SandElement.bedrock);
-        e.fillRect(85, 10, 3, 24, SandElement.bedrock);
-        // Thick ice floor holding water back
-        e.fillRect(35, 29, 50, 5, SandElement.ice);
-        // Water trapped above the ice
-        e.fillRect(36, 14, 48, 14, SandElement.water);
-        // Lower funnel guiding water into diamond chalice
-        e.drawLine(32, 36, 48, 56, 2, SandElement.bedrock);
-        e.drawLine(87, 36, 72, 56, 2, SandElement.bedrock);
-        // Secondary ice cap over the diamond
-        e.fillRect(50, 52, 20, 4, SandElement.ice);
-        // Diamond bowl
-        e.fillRect(48, 56, 3, 16, SandElement.bedrock);
-        e.fillRect(69, 56, 3, 16, SandElement.bedrock);
-        e.fillRect(48, 70, 24, 3, SandElement.bedrock);
-        e.diamond = DiamondGoal(
-          gx: 60,
-          gy: 63,
-          radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 35,
-        );
-      },
-    ),
-
-    // Level 3: Sand Pressure Plate + Wired Gate
-    ElementLabLevel(
-      id: 'level_3_sand_button',
-      number: 3,
-      title: 'Sand-knappen',
-      hint: 'Hæld Sand på vægtknappen så porten åbner og vandet når diamanten!',
-      allowedElements: const [
-        SandElement.sand,
-        SandElement.wood,
-        SandElement.stone,
-      ],
-      setup: (e) {
-        e.clearAll();
-        e.addBorderWalls();
-        // Left cup holding the pressure plate
-        e.fillRect(14, 44, 3, 20, SandElement.bedrock);
-        e.fillRect(38, 44, 3, 20, SandElement.bedrock);
-        e.fillRect(14, 62, 27, 3, SandElement.bedrock);
+        // Receiving chute into goal weight-button cup wired to the Diamond!
+        e.drawLine(72, 44, 92, 54, 2, SandElement.bedrock);
+        e.fillRect(88, 54, 3, 18, SandElement.bedrock);
+        e.fillRect(108, 52, 3, 20, SandElement.bedrock);
+        e.fillRect(88, 70, 23, 3, SandElement.bedrock);
         e.addMachine(
-          id: 'plate1',
+          id: 'goal_plate1',
           type: MachineType.pressurePlate,
-          gx: 19,
-          gy: 56,
-          w: 16,
-          h: 4,
-          locked: true,
-          targetIds: ['gate1'],
-        );
-
-        // Upper-right water reservoir
-        e.fillRect(66, 8, 3, 28, SandElement.bedrock);
-        e.fillRect(104, 8, 3, 28, SandElement.bedrock);
-        e.fillRect(66, 33, 13, 3, SandElement.bedrock);
-        e.fillRect(94, 33, 13, 3, SandElement.bedrock);
-        e.fillRect(70, 12, 33, 20, SandElement.water);
-
-        // Wired gate sealing the bottom of the water tank
-        e.addMachine(
-          id: 'gate1',
-          type: MachineType.gate,
-          gx: 79,
-          gy: 33,
+          gx: 92,
+          gy: 66,
           w: 15,
           h: 4,
           locked: true,
-          alwaysOn: false,
         );
-
-        // Diamond catch basin directly underneath
-        e.fillRect(72, 54, 3, 18, SandElement.bedrock);
-        e.fillRect(98, 54, 3, 18, SandElement.bedrock);
-        e.fillRect(72, 70, 29, 3, SandElement.bedrock);
         e.diamond = DiamondGoal(
-          gx: 86,
-          gy: 63,
+          gx: 100,
+          gy: 40,
           radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 35,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate1'],
         );
       },
     ),
 
-    // Level 4: Waterwheel powers Fan -> blows Sand across chasm
+    // Level 2: Ice Melter Fan (Place Fan to blow Fire Pipe flames onto locked Ice wall!)
     ElementLabLevel(
-      id: 'level_4_waterwheel',
-      number: 4,
-      title: 'Vandmøllen',
-      hint: 'Hæld Vand på vandhjulet så blæseren starter og blæser sandet over kløften!',
-      allowedElements: const [
-        SandElement.water,
-        SandElement.wood,
-        SandElement.sand,
-      ],
+      id: 'level_2_ice_prison',
+      number: 2,
+      title: 'Is-blæseren',
+      hint: 'Sæt en Blæser bag ild-røret så flammerne smelter isvæggen og frigiver vandet!',
+      placeableMachines: const {MachineType.fan: 1},
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Waterwheel channel on left
-        e.fillRect(10, 22, 3, 40, SandElement.bedrock);
-        e.fillRect(32, 22, 3, 40, SandElement.bedrock);
-        e.addMachine(
-          id: 'wheel1',
-          type: MachineType.waterWheel,
-          gx: 17,
-          gy: 34,
-          w: 11,
-          h: 11,
-          locked: true,
-          targetIds: ['fan1'],
-        );
+        // Right half (ice wall, water tank & diamond) is locked!
+        e.addNoBuildZone(56, 4, 60, 72, label: 'Låst');
 
-        // Fan wired to waterwheel, aimed right
+        // Locked fire pipe emitting rising flames right in the wind corridor!
         e.addMachine(
-          id: 'fan1',
-          type: MachineType.fan,
-          gx: 40,
-          gy: 34,
-          w: 8,
-          h: 10,
-          dir: MachineDirection.right,
-          locked: true,
-          alwaysOn: false,
-        );
-
-        // Continuous sand dispenser dropping right in front of the fan
-        e.addMachine(
-          id: 'sand_pipe',
+          id: 'fire_pipe2',
           type: MachineType.emitter,
-          gx: 52,
+          gx: 42,
+          gy: 28,
+          dir: MachineDirection.up,
+          emitterElement: SandElement.fire,
+          locked: true,
+          alwaysOn: true,
+        );
+        // Guide floor under the fire stream (stops at x=52 so melted water drops straight down!)
+        e.fillRect(14, 34, 38, 3, SandElement.bedrock);
+
+        // Water tank held back by a vertical Ice wall facing left!
+        e.fillRect(58, 10, 48, 3, SandElement.bedrock);
+        e.fillRect(103, 10, 3, 27, SandElement.bedrock);
+        e.fillRect(58, 34, 48, 3, SandElement.bedrock);
+        e.fillRect(58, 13, 3, 21, SandElement.ice);
+        e.fillRect(61, 15, 42, 19, SandElement.water);
+
+        // Funnel below ice wall guiding released water onto Goal Button -> Diamond!
+        e.drawLine(54, 42, 72, 58, 2, SandElement.bedrock);
+        e.fillRect(70, 56, 3, 16, SandElement.bedrock);
+        e.fillRect(92, 56, 3, 16, SandElement.bedrock);
+        e.fillRect(70, 70, 25, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate2',
+          type: MachineType.pressurePlate,
+          gx: 74,
+          gy: 66,
+          w: 16,
+          h: 4,
+          locked: true,
+        );
+        e.diamond = DiamondGoal(
+          gx: 104,
+          gy: 56,
+          radius: 7,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate2'],
+        );
+      },
+    ),
+
+    // Level 3: Sand Conveyor + Wire Button -> Gate!
+    ElementLabLevel(
+      id: 'level_3_sand_button',
+      number: 3,
+      title: 'Lednings-låsen',
+      hint: 'Sæt et Transportbånd under sand-røret hen til vægtknappen — og FORBIND knappen til porten!',
+      placeableMachines: const {MachineType.conveyor: 1},
+      canWire: true,
+      setup: (e) {
+        e.clearAll();
+        e.addBorderWalls();
+        // Right side (water tank, gate & diamond) is locked!
+        e.addNoBuildZone(64, 4, 52, 72, label: 'Låst');
+
+        // Sand pipe drops sand on far left, missing the pressure plate!
+        e.addMachine(
+          id: 'sand_pipe3',
+          type: MachineType.emitter,
+          gx: 14,
           gy: 10,
           dir: MachineDirection.down,
           emitterElement: SandElement.sand,
@@ -241,137 +183,326 @@ class ElementLabLevels {
           alwaysOn: true,
         );
 
-        // Divider wall creating a chasm so unblown sand falls to bottom
-        e.fillRect(68, 48, 3, 28, SandElement.bedrock);
+        // Pressure plate sits to the right — UNWIRED!
+        e.fillRect(32, 46, 3, 18, SandElement.bedrock);
+        e.fillRect(56, 46, 3, 18, SandElement.bedrock);
+        e.fillRect(32, 62, 27, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'plate3',
+          type: MachineType.pressurePlate,
+          gx: 36,
+          gy: 56,
+          w: 18,
+          h: 4,
+          locked: true,
+        );
 
-        // Catch basket on the right around the diamond
-        e.fillRect(70, 50, 3, 20, SandElement.bedrock);
-        e.fillRect(104, 42, 3, 28, SandElement.bedrock);
-        e.fillRect(70, 68, 37, 3, SandElement.bedrock);
+        // Upper-right water reservoir sealed by gate3
+        e.fillRect(68, 8, 3, 28, SandElement.bedrock);
+        e.fillRect(106, 8, 3, 28, SandElement.bedrock);
+        e.fillRect(68, 33, 12, 3, SandElement.bedrock);
+        e.fillRect(95, 33, 14, 3, SandElement.bedrock);
+        e.fillRect(71, 12, 34, 20, SandElement.water);
+        e.addMachine(
+          id: 'gate3',
+          type: MachineType.gate,
+          gx: 80,
+          gy: 33,
+          w: 15,
+          h: 4,
+          locked: true,
+          alwaysOn: false,
+        );
+
+        // Goal Button basin directly underneath gate -> unlocks Diamond!
+        e.fillRect(74, 54, 3, 18, SandElement.bedrock);
+        e.fillRect(96, 54, 3, 18, SandElement.bedrock);
+        e.fillRect(74, 70, 25, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate3',
+          type: MachineType.pressurePlate,
+          gx: 78,
+          gy: 66,
+          w: 16,
+          h: 4,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
-          gx: 86,
-          gy: 60,
+          gx: 107,
+          gy: 56,
           radius: 7,
-          type: DiamondGoalType.sand,
-          targetAmount: 30,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate3'],
         );
       },
     ),
 
-    // Level 5: Oil floats on water + Fire bridge
+    // Level 4: Waterwheel Chain (Route Water to Wheel + Wire Wheel -> Fan -> Sand!)
+    ElementLabLevel(
+      id: 'level_4_waterwheel',
+      number: 4,
+      title: 'Vandmølle-kæden',
+      hint: 'Led vandet hen på vandhjulet (med Træ eller Bånd) og FORBIND vandhjulet til blæseren!',
+      allowedElements: const [SandElement.wood],
+      elementBudget: 180,
+      placeableMachines: const {MachineType.conveyor: 1},
+      canWire: true,
+      setup: (e) {
+        e.clearAll();
+        e.addBorderWalls();
+        e.elementBudget = 180;
+        // Right half (sand pipe, fan, diamond) is locked!
+        e.addNoBuildZone(44, 4, 72, 72, label: 'Låst');
+
+        // Offset water pipe on far upper-left (misses wheel unless routed!)
+        e.addMachine(
+          id: 'water_pipe4',
+          type: MachineType.emitter,
+          gx: 8,
+          gy: 6,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.water,
+          locked: true,
+          alwaysOn: true,
+        );
+
+        // Waterwheel UNWIRED!
+        e.addMachine(
+          id: 'wheel4',
+          type: MachineType.waterWheel,
+          gx: 26,
+          gy: 38,
+          w: 12,
+          h: 12,
+          locked: true,
+        );
+
+        // Unpowered Fan aimed right
+        e.addMachine(
+          id: 'fan4',
+          type: MachineType.fan,
+          gx: 46,
+          gy: 32,
+          w: 8,
+          h: 10,
+          dir: MachineDirection.right,
+          locked: true,
+          alwaysOn: false,
+        );
+        // Sand pipe dropping right in front of fan4
+        e.addMachine(
+          id: 'sand_pipe4',
+          type: MachineType.emitter,
+          gx: 58,
+          gy: 8,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.sand,
+          locked: true,
+          alwaysOn: true,
+        );
+
+        // Divider wall & Goal Button catch basket -> unlocks Diamond!
+        e.fillRect(72, 46, 3, 28, SandElement.bedrock);
+        e.fillRect(72, 70, 34, 3, SandElement.bedrock);
+        e.fillRect(103, 46, 3, 27, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate4',
+          type: MachineType.pressurePlate,
+          gx: 78,
+          gy: 66,
+          w: 22,
+          h: 4,
+          locked: true,
+        );
+        e.diamond = DiamondGoal(
+          gx: 98,
+          gy: 32,
+          radius: 7,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate4'],
+        );
+      },
+    ),
+
+    // Level 5: Oil & Fire Relay over Water Moat (Route Oil + Blow Fire onto floating oil!)
     ElementLabLevel(
       id: 'level_5_oil_bridge',
       number: 5,
       title: 'Ild over vandet',
-      hint: 'Hæld Olie på vandet og tænd med Ild så flammerne brænder træmuren!',
-      allowedElements: const [
-        SandElement.oil,
-        SandElement.fire,
-        SandElement.wood,
-      ],
+      hint: 'Led olien ud på vandet med et Bånd, og blæs flammerne hen på olien med en Blæser!',
+      placeableMachines: const {
+        MachineType.conveyor: 1,
+        MachineType.fan: 1,
+      },
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Wide moat basin
-        e.fillRect(14, 44, 3, 26, SandElement.bedrock);
-        e.fillRect(14, 68, 94, 3, SandElement.bedrock);
-        e.fillRect(105, 36, 3, 35, SandElement.bedrock);
-        // Overhang roof above the right vault
-        e.fillRect(72, 22, 36, 3, SandElement.bedrock);
-        e.fillRect(72, 22, 3, 18, SandElement.bedrock);
+        // Right side (moat + wood wall + fire diamond vault) is locked!
+        e.addNoBuildZone(44, 18, 72, 58, label: 'Låst');
 
-        // Water filling the moat
-        e.fillRect(17, 52, 66, 16, SandElement.water);
+        // Oil emitter on far upper-left (needs conveyor to reach moat!)
+        e.addMachine(
+          id: 'oil_pipe5',
+          type: MachineType.emitter,
+          gx: 10,
+          gy: 10,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.oil,
+          locked: true,
+          alwaysOn: true,
+        );
+        // Fire emitter at mid-left (needs fan to push flames right onto the oil!)
+        e.addMachine(
+          id: 'fire_pipe5',
+          type: MachineType.emitter,
+          gx: 30,
+          gy: 32,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.fire,
+          locked: true,
+          alwaysOn: true,
+        );
 
-        // Wooden wall separating moat from diamond beacon
-        e.fillRect(83, 40, 5, 28, SandElement.wood);
-        // Kindling inside diamond vault to help flames reach beacon
+        // Wide water moat basin
+        e.fillRect(44, 48, 3, 24, SandElement.bedrock);
+        e.fillRect(44, 69, 64, 3, SandElement.bedrock);
+        e.fillRect(105, 34, 3, 38, SandElement.bedrock);
+        e.fillRect(76, 22, 32, 3, SandElement.bedrock);
+        e.fillRect(47, 54, 37, 15, SandElement.water);
+
+        // Wooden wall separating moat from heat sensor vault!
+        e.fillRect(84, 42, 4, 27, SandElement.wood);
         e.fillRect(88, 52, 16, 4, SandElement.wood);
+        e.addMachine(
+          id: 'goal_heat5',
+          type: MachineType.heatSensor,
+          gx: 93,
+          gy: 40,
+          w: 9,
+          h: 8,
+          locked: true,
+        );
 
         e.diamond = DiamondGoal(
-          gx: 96,
-          gy: 44,
+          gx: 98,
+          gy: 14,
           radius: 7,
-          type: DiamondGoalType.fire,
-          targetAmount: 22,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_heat5'],
         );
       },
     ),
 
-    // Level 6: Magic Beanstalk (Plant + Water)
+    // Level 6: Portal Greenhouse (Route Water into Portal Ind & Wire to Portal Ud above Plant!)
     ElementLabLevel(
       id: 'level_6_beanstalk',
       number: 6,
-      title: 'Magisk bønnestage',
-      hint: 'Vand planten i bunden så den gror hele vejen op til diamanten!',
-      allowedElements: const [
-        SandElement.water,
-        SandElement.plant,
-        SandElement.wood,
-      ],
+      title: 'Portal-drivhuset',
+      hint: 'Placer Portal Ind under vandet, byg et Bånd til den og FORBIND den til Portal Ud i drivhuset!',
+      placeableMachines: const {
+        MachineType.portalIn: 1,
+        MachineType.conveyor: 1,
+      },
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Flower pot at bottom center
-        e.fillRect(42, 58, 3, 16, SandElement.bedrock);
-        e.fillRect(75, 58, 3, 16, SandElement.bedrock);
-        e.fillRect(42, 72, 36, 3, SandElement.bedrock);
-        // Soil (sand) & starter sprout
-        e.fillRect(45, 68, 30, 4, SandElement.sand);
-        e.fillRect(57, 60, 6, 8, SandElement.plant);
+        // Sealed greenhouse on right is completely locked!
+        e.addNoBuildZone(52, 4, 64, 72, label: 'Låst');
 
-        // Decorative side ledges
-        e.fillRect(16, 42, 22, 3, SandElement.bedrock);
-        e.fillRect(82, 42, 22, 3, SandElement.bedrock);
+        // Water pipe on far upper-left
+        e.addMachine(
+          id: 'water_pipe6',
+          type: MachineType.emitter,
+          gx: 10,
+          gy: 10,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.water,
+          locked: true,
+          alwaysOn: true,
+        );
+        // Divider wall separating left lab from greenhouse
+        e.fillRect(50, 4, 3, 72, SandElement.bedrock);
 
-        // Sky gazebo framing the diamond
-        e.fillRect(48, 12, 24, 3, SandElement.bedrock);
-        e.fillRect(48, 12, 3, 14, SandElement.bedrock);
-        e.fillRect(69, 12, 3, 14, SandElement.bedrock);
+        // Greenhouse interior: Portal Out hangs directly above the flower pot!
+        e.addMachine(
+          id: 'pout6',
+          type: MachineType.portalOut,
+          gx: 78,
+          gy: 42,
+          w: 10,
+          h: 8,
+          locked: true,
+        );
+        // Flower pot & starter sprout
+        e.fillRect(66, 58, 3, 16, SandElement.bedrock);
+        e.fillRect(98, 58, 3, 16, SandElement.bedrock);
+        e.fillRect(66, 72, 35, 3, SandElement.bedrock);
+        e.fillRect(69, 68, 29, 4, SandElement.sand);
+        e.fillRect(80, 56, 6, 12, SandElement.plant);
+
+        // Sky diamond above the plant (sized for realistic steady vine growth!)
         e.diamond = DiamondGoal(
-          gx: 60,
-          gy: 22,
+          gx: 83,
+          gy: 32,
           radius: 7,
           type: DiamondGoalType.plant,
-          targetAmount: 8,
+          targetAmount: 6,
         );
       },
     ),
 
-    // Level 7: Steam Chimney -> Heat Sensor -> Gate
+    // Level 7: Steam Chimney (Route Water to Lava + Wire Heat Sensor -> Gate!)
     ElementLabLevel(
       id: 'level_7_steam_chimney',
       number: 7,
       title: 'Damp-skorstenen',
-      hint: 'Hæld Vand på lavaen i skorstenen så dampen stiger op og åbner porten!',
-      allowedElements: const [
-        SandElement.water,
-        SandElement.fire,
-        SandElement.steam,
-      ],
+      hint: 'Led vandet ned på lavaen (med Bånd eller Træ) og FORBIND varmesensoren til porten!',
+      allowedElements: const [SandElement.wood],
+      elementBudget: 160,
+      placeableMachines: const {MachineType.conveyor: 1},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Chimney walls on left
-        e.fillRect(18, 18, 3, 56, SandElement.bedrock);
-        e.fillRect(38, 18, 3, 56, SandElement.bedrock);
-        e.fillRect(18, 72, 23, 3, SandElement.bedrock);
-        // Lava pit at bottom of chimney
-        e.fillRect(21, 62, 17, 10, SandElement.lava);
+        e.elementBudget = 160;
+        // Lock the chimney top sensor + right water vault!
+        e.addNoBuildZone(26, 6, 20, 14, label: 'Låst');
+        e.addNoBuildZone(62, 4, 54, 72, label: 'Låst');
 
-        // Heat sensor suspended at top of chimney
+        // Offset water pipe on far upper-left
         e.addMachine(
-          id: 'heat1',
+          id: 'water_pipe7',
+          type: MachineType.emitter,
+          gx: 8,
+          gy: 8,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.water,
+          locked: true,
+          alwaysOn: true,
+        );
+
+        // Chimney on left-center with Lava pit at bottom
+        e.fillRect(24, 28, 3, 46, SandElement.bedrock);
+        e.fillRect(46, 20, 3, 54, SandElement.bedrock);
+        e.fillRect(24, 72, 25, 3, SandElement.bedrock);
+        e.fillRect(27, 62, 19, 10, SandElement.lava);
+
+        // Heat sensor at top of chimney — UNWIRED!
+        e.addMachine(
+          id: 'heat7',
           type: MachineType.heatSensor,
-          gx: 25,
+          gx: 33,
           gy: 10,
           w: 9,
           h: 8,
           locked: true,
-          targetIds: ['gate_steam'],
         );
 
-        // Right-side water reservoir held by gate
+        // Right-side water reservoir held by gate7
         e.fillRect(68, 10, 3, 28, SandElement.bedrock);
         e.fillRect(104, 10, 3, 28, SandElement.bedrock);
         e.fillRect(68, 35, 12, 3, SandElement.bedrock);
@@ -379,7 +510,7 @@ class ElementLabLevels {
         e.fillRect(71, 14, 32, 20, SandElement.water);
 
         e.addMachine(
-          id: 'gate_steam',
+          id: 'gate7',
           type: MachineType.gate,
           gx: 80,
           gy: 35,
@@ -389,98 +520,198 @@ class ElementLabLevels {
           alwaysOn: false,
         );
 
-        // Diamond basin below gate
+        // Goal Button basin below gate -> unlocks Diamond!
         e.fillRect(74, 54, 3, 18, SandElement.bedrock);
-        e.fillRect(98, 54, 3, 18, SandElement.bedrock);
-        e.fillRect(74, 70, 27, 3, SandElement.bedrock);
+        e.fillRect(96, 54, 3, 18, SandElement.bedrock);
+        e.fillRect(74, 70, 25, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate7',
+          type: MachineType.pressurePlate,
+          gx: 78,
+          gy: 66,
+          w: 16,
+          h: 4,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
-          gx: 87,
-          gy: 62,
+          gx: 107,
+          gy: 56,
           radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 35,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate7'],
         );
       },
     ),
 
-    // Level 8: Gunpowder Conveyor Blast
+    // Level 8: Gunpowder Conveyor + Delayed Fire Trigger!
     ElementLabLevel(
       id: 'level_8_powder_conveyor',
       number: 8,
       title: 'Krudt-ekspressen',
-      hint: 'Send Krudt hen ad transportbåndet og spræng stenmuren med Ild eller Strøm!',
-      allowedElements: const [
-        SandElement.gunpowder,
-        SandElement.fire,
-        SandElement.wire,
-        SandElement.spark,
-      ],
+      hint: 'Sæt et Bånd til krudtet mod stenmuren — og FORBIND vægtknappen til ild-røret så den sprænger!',
+      placeableMachines: const {MachineType.conveyor: 1},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Motorized conveyor carrying powder into the stone wall
+        // Lock the stone wall, water tank, and diamond
+        e.addNoBuildZone(50, 10, 66, 66, label: 'Låst');
+
+        // Gunpowder emitter on left
         e.addMachine(
-          id: 'belt1',
-          type: MachineType.conveyor,
-          gx: 14,
-          gy: 42,
-          w: 36,
-          h: 4,
-          dir: MachineDirection.right,
+          id: 'powder_pipe8',
+          type: MachineType.emitter,
+          gx: 24,
+          gy: 20,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.gunpowder,
           locked: true,
           alwaysOn: true,
         );
 
-        // Water tank behind a thick blastable stone wall
-        e.fillRect(52, 14, 54, 3, SandElement.bedrock);
-        e.fillRect(103, 14, 3, 32, SandElement.bedrock);
-        e.fillRect(52, 43, 54, 3, SandElement.bedrock);
-        // Stone wall facing the conveyor
-        e.fillRect(52, 17, 6, 26, SandElement.stone);
-        // Water inside tank
-        e.fillRect(58, 20, 44, 23, SandElement.water);
+        // Slow sand timer on far left filling plate8 -> UNWIRED to fire_pipe8!
+        e.addMachine(
+          id: 'sand_timer8',
+          type: MachineType.emitter,
+          gx: 10,
+          gy: 8,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.sand,
+          locked: true,
+          alwaysOn: true,
+        );
+        e.fillRect(6, 54, 3, 14, SandElement.bedrock);
+        e.fillRect(22, 54, 3, 14, SandElement.bedrock);
+        e.fillRect(6, 66, 19, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'plate8',
+          type: MachineType.pressurePlate,
+          gx: 9,
+          gy: 62,
+          w: 13,
+          h: 4,
+          locked: true,
+        );
 
-        // Sloped ramp guiding released water to bottom-left diamond
-        e.drawLine(58, 52, 34, 62, 2, SandElement.bedrock);
-        e.fillRect(16, 56, 3, 16, SandElement.bedrock);
-        e.fillRect(36, 62, 3, 10, SandElement.bedrock);
-        e.fillRect(16, 70, 23, 3, SandElement.bedrock);
+        // Lava igniter pipe hovering right over where gunpowder piles against the stone wall!
+        e.addMachine(
+          id: 'fire_pipe8',
+          type: MachineType.emitter,
+          gx: 45,
+          gy: 22,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.lava,
+          locked: true,
+          alwaysOn: false,
+        );
+
+        // Water tank behind a blastable stone wall
+        e.fillRect(50, 16, 56, 3, SandElement.bedrock);
+        e.fillRect(103, 16, 3, 30, SandElement.bedrock);
+        e.fillRect(50, 43, 56, 3, SandElement.bedrock);
+        e.fillRect(50, 19, 4, 24, SandElement.stone);
+        e.fillRect(54, 22, 48, 21, SandElement.water);
+
+        // Sloped ramp catching released water directly below the breached wall -> Goal Button!
+        e.drawLine(46, 48, 78, 60, 2, SandElement.bedrock);
+        e.fillRect(76, 56, 3, 16, SandElement.bedrock);
+        e.fillRect(98, 56, 3, 16, SandElement.bedrock);
+        e.fillRect(76, 70, 25, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate8',
+          type: MachineType.pressurePlate,
+          gx: 80,
+          gy: 66,
+          w: 16,
+          h: 4,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
-          gx: 26,
-          gy: 64,
+          gx: 108,
+          gy: 58,
           radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 35,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate8'],
         );
       },
     ),
 
-    // Level 9: Acid + Portal Chemistry
+    // Level 9: Acid & Water Timed Portal Chemistry!
     ElementLabLevel(
       id: 'level_9_portal_acid',
       number: 9,
       title: 'Portal-kemi',
-      hint: 'Send først Syre gennem portalen for at ætse stenlåget — og bagefter Vand!',
-      allowedElements: const [
-        SandElement.acid,
-        SandElement.water,
-        SandElement.sand,
-      ],
+      hint: 'Send Syre ind i portalen med et Bånd — og FORBIND sand-knappen til vand-røret så vand kommer bagefter!',
+      placeableMachines: const {MachineType.conveyor: 1},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Left funnel into Portal In
-        e.drawLine(12, 44, 22, 56, 2, SandElement.bedrock);
-        e.drawLine(46, 44, 34, 56, 2, SandElement.bedrock);
+        // Sealed right vault is locked!
+        e.addNoBuildZone(60, 4, 56, 72, label: 'Låst');
+
+        // Acid emitter on upper-left (needs conveyor to reach Portal In!)
         e.addMachine(
-          id: 'p_in',
+          id: 'acid_pipe9',
+          type: MachineType.emitter,
+          gx: 10,
+          gy: 14,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.acid,
+          locked: true,
+          alwaysOn: true,
+        );
+
+        // Water emitter positioned right over Portal In — starts OFF until wired!
+        e.addMachine(
+          id: 'water_pipe9',
+          type: MachineType.emitter,
+          gx: 34,
+          gy: 14,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.water,
+          locked: true,
+          alwaysOn: false,
+        );
+
+        // Sand timer with slow funnel filling plate9 so Acid dissolves stone BEFORE Water turns on!
+        e.addMachine(
+          id: 'sand_timer9',
+          type: MachineType.emitter,
+          gx: 10,
+          gy: 42,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.sand,
+          locked: true,
+          alwaysOn: true,
+        );
+        // Tall sand cup below sand_timer9 so it takes ~4 seconds to reach plate9!
+        e.fillRect(6, 52, 3, 22, SandElement.bedrock);
+        e.fillRect(26, 52, 3, 22, SandElement.bedrock);
+        e.fillRect(6, 72, 23, 3, SandElement.bedrock);
+        e.fillRect(14, 56, 3, 16, SandElement.bedrock);
+        e.addMachine(
+          id: 'plate9',
+          type: MachineType.pressurePlate,
+          gx: 17,
+          gy: 68,
+          w: 9,
+          h: 4,
+          locked: true,
+        );
+
+        // Portal In on center-bottom
+        e.addMachine(
+          id: 'pin9',
           type: MachineType.portalIn,
-          gx: 23,
+          gx: 33,
           gy: 56,
           w: 10,
           h: 8,
           locked: true,
-          targetIds: ['p_out'],
+          targetIds: ['pout9'],
         );
 
         // Sealed upper-right vault
@@ -488,10 +719,8 @@ class ElementLabLevels {
         e.fillRect(62, 8, 3, 62, SandElement.bedrock);
         e.fillRect(105, 8, 3, 62, SandElement.bedrock);
         e.fillRect(62, 68, 46, 3, SandElement.bedrock);
-
-        // Portal Out inside the vault
         e.addMachine(
-          id: 'p_out',
+          id: 'pout9',
           type: MachineType.portalOut,
           gx: 80,
           gy: 13,
@@ -499,65 +728,78 @@ class ElementLabLevels {
           h: 8,
           locked: true,
         );
+        // Stone seal inside vault (2 cells thick so 1:1 acid eats cleanly through!)
+        e.fillRect(65, 34, 40, 2, SandElement.stone);
 
-        // Stone seal blocking the diamond inside the vault
-        e.fillRect(65, 34, 40, 5, SandElement.stone);
-
+        // Goal Button at bottom of vault -> unlocks Diamond!
+        e.addMachine(
+          id: 'goal_plate9',
+          type: MachineType.pressurePlate,
+          gx: 76,
+          gy: 64,
+          w: 18,
+          h: 4,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
-          gx: 85,
-          gy: 58,
+          gx: 98,
+          gy: 50,
           radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 30,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate9'],
         );
       },
     ),
 
-    // Level 10: The Incredible Machine Rube Goldberg Finale!
+    // Level 10: Double Power Plant (Conveyor + 2-stage Wiring Chain!)
     ElementLabLevel(
       id: 'level_10_incredible_machine',
       number: 10,
-      title: 'Den Skøre Maskine',
-      hint: 'Start kædereaktionen: Sand på knappen → vand drejer hjulet → blæs ilden til varmesensoren!',
-      allowedElements: const [
-        SandElement.sand,
-        SandElement.water,
-        SandElement.fire,
-        SandElement.oil,
-        SandElement.wood,
-      ],
-      placeableMachines: const {
-        MachineType.fan: 1,
-        MachineType.launcher: 1,
-      },
+      title: 'Dobbelt-kraftværket',
+      hint: '1) Bånd fra sand til knap → 2) FORBIND knap→port → 3) FORBIND vandhjul→blæser og ild-rør!',
+      placeableMachines: const {MachineType.conveyor: 1},
       canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
+        // Right vault & upper water tank locked
+        e.addNoBuildZone(56, 4, 60, 72, label: 'Låst');
 
-        // Step 1: Pressure plate in upper-left cup -> opens Gate A
-        e.fillRect(8, 22, 3, 18, SandElement.bedrock);
-        e.fillRect(26, 22, 3, 18, SandElement.bedrock);
-        e.fillRect(8, 38, 21, 3, SandElement.bedrock);
+        // Sand pipe drops at far left -> needs conveyor to reach plate_a!
+        e.addMachine(
+          id: 'sand_pipe10',
+          type: MachineType.emitter,
+          gx: 6,
+          gy: 10,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.sand,
+          locked: true,
+          alwaysOn: true,
+        );
+
+        // Pressure plate UNWIRED to gate_a!
+        e.fillRect(24, 38, 3, 16, SandElement.bedrock);
+        e.fillRect(42, 38, 3, 16, SandElement.bedrock);
+        e.fillRect(24, 52, 21, 3, SandElement.bedrock);
         e.addMachine(
           id: 'plate_a',
           type: MachineType.pressurePlate,
-          gx: 12,
-          gy: 33,
-          w: 13,
+          gx: 27,
+          gy: 48,
+          w: 15,
           h: 4,
           locked: true,
-          targetIds: ['gate_a'],
         );
 
-        // Step 2: Water reservoir held by Gate A (with steady refill pipe once open!)
-        e.fillRect(34, 6, 3, 20, SandElement.bedrock);
-        e.fillRect(54, 6, 3, 20, SandElement.bedrock);
-        e.fillRect(37, 13, 17, 11, SandElement.water);
+        // Water tank + refill pipe held by gate_a
+        e.fillRect(44, 4, 3, 22, SandElement.bedrock);
+        e.fillRect(62, 4, 3, 22, SandElement.bedrock);
+        e.fillRect(47, 13, 15, 11, SandElement.water);
         e.addMachine(
           id: 'water_feed_a',
           type: MachineType.emitter,
-          gx: 41,
+          gx: 50,
           gy: 5,
           dir: MachineDirection.down,
           emitterElement: SandElement.water,
@@ -567,31 +809,30 @@ class ElementLabLevels {
         e.addMachine(
           id: 'gate_a',
           type: MachineType.gate,
-          gx: 37,
+          gx: 47,
           gy: 24,
-          w: 17,
+          w: 15,
           h: 4,
           locked: true,
           alwaysOn: false,
         );
 
-        // Step 3: Waterwheel below Gate A -> powers Fire Emitter & Fan!
+        // Waterwheel UNWIRED to fire_pipe & fan_b!
         e.addMachine(
           id: 'wheel_b',
           type: MachineType.waterWheel,
-          gx: 40,
+          gx: 49,
           gy: 38,
           w: 11,
           h: 11,
           locked: true,
-          targetIds: ['fire_pipe', 'fan_b'],
         );
 
-        // Step 4: Fire emitter + fan pushing flames through an ice wall to Heat Sensor!
+        // Fire tunnel -> Ice wall -> Heat sensor!
         e.addMachine(
           id: 'fan_b',
           type: MachineType.fan,
-          gx: 58,
+          gx: 66,
           gy: 28,
           w: 8,
           h: 8,
@@ -602,56 +843,53 @@ class ElementLabLevels {
         e.addMachine(
           id: 'fire_pipe',
           type: MachineType.emitter,
-          gx: 67,
+          gx: 75,
           gy: 22,
           dir: MachineDirection.down,
           emitterElement: SandElement.fire,
           locked: true,
           alwaysOn: false,
         );
-        // Floor under fire tunnel
-        e.fillRect(60, 38, 42, 3, SandElement.bedrock);
-        // Thin ice barrier that melts when the fire + fan kicks in
-        e.fillRect(79, 24, 3, 14, SandElement.ice);
-
-        // Step 5: Heat sensor on the right -> final lock for the Diamond!
+        e.fillRect(66, 38, 38, 3, SandElement.bedrock);
+        e.fillRect(85, 24, 3, 14, SandElement.ice);
         e.addMachine(
           id: 'heat_c',
           type: MachineType.heatSensor,
-          gx: 90,
+          gx: 94,
           gy: 28,
           w: 9,
           h: 8,
           locked: true,
         );
 
-        // Diamond vault powered by all 3 triggers (or heat + wheel + plate!)
-        e.fillRect(82, 52, 3, 20, SandElement.bedrock);
-        e.fillRect(106, 52, 3, 20, SandElement.bedrock);
-        e.fillRect(82, 70, 27, 3, SandElement.bedrock);
+        e.fillRect(84, 52, 3, 20, SandElement.bedrock);
+        e.fillRect(108, 52, 3, 20, SandElement.bedrock);
+        e.fillRect(84, 70, 27, 3, SandElement.bedrock);
         e.diamond = DiamondGoal(
-          gx: 95,
+          gx: 97,
           gy: 61,
           radius: 7,
           type: DiamondGoalType.power,
-          targetAmount: 16,
+          targetAmount: 14,
           requiredTriggerIds: const ['plate_a', 'wheel_b', 'heat_c'],
         );
       },
     ),
 
-    // Level 11: Lure Mouse onto Pressure Plate with Cheese
+    // Level 11: Lure Mouse + Wire Button -> Gate!
     ElementLabLevel(
       id: 'level_11_mouse_cheese',
       number: 11,
       title: 'Muse-lokkemad',
-      hint: 'Læg Ost ved vægtknappen så musen løber hen og åbner vandporten!',
-      allowedElements: const [SandElement.wood, SandElement.sand],
-      placeableActors: const {ActorType.cheese: 3},
+      hint: 'Læg Ost så musen løber hen på vægtknappen — og FORBIND knappen til vandporten!',
+      placeableActors: const {ActorType.cheese: 2},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Mouse floor on left/center
+        // Right water tank, gate & diamond are locked!
+        e.addNoBuildZone(66, 4, 50, 72, label: 'Låst');
+
         e.fillRect(6, 58, 56, 4, SandElement.bedrock);
         e.fillRect(59, 44, 3, 18, SandElement.bedrock);
         e.addActor(
@@ -662,6 +900,7 @@ class ElementLabLevels {
           facing: 1,
           locked: true,
         );
+        // Unwired pressure plate!
         e.addMachine(
           id: 'plate11',
           type: MachineType.pressurePlate,
@@ -670,7 +909,6 @@ class ElementLabLevels {
           w: 14,
           h: 4,
           locked: true,
-          targetIds: ['gate11'],
         );
 
         // Right water tank sealed by gate11
@@ -690,68 +928,89 @@ class ElementLabLevels {
           alwaysOn: false,
         );
 
-        // Diamond catch basin
         e.fillRect(76, 54, 3, 18, SandElement.bedrock);
-        e.fillRect(102, 54, 3, 18, SandElement.bedrock);
-        e.fillRect(76, 70, 29, 3, SandElement.bedrock);
+        e.fillRect(98, 54, 3, 18, SandElement.bedrock);
+        e.fillRect(76, 70, 25, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate11',
+          type: MachineType.pressurePlate,
+          gx: 80,
+          gy: 66,
+          w: 16,
+          h: 4,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
-          gx: 90,
-          gy: 62,
+          gx: 108,
+          gy: 56,
           radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 30,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate11'],
         );
       },
     ),
 
-    // Level 12: Rolling Ball Bridge
+    // Level 12: Ball Bridge + Spring Jump into Locked Basket!
     ElementLabLevel(
       id: 'level_12_rolling_ball',
       number: 12,
-      title: 'Rulle-bolden',
-      hint: 'Byg en bro af Træ så bolden ruller hen over kløften til diamanten!',
-      allowedElements: const [SandElement.wood, SandElement.stone],
-      placeableActors: const {ActorType.ball: 3},
+      title: 'Rulle-fjederen',
+      hint: 'Byg en bro af Træ over første kløft og sæt en Fjeder (→) som skyder bolden op i diamant-kurven!',
+      allowedElements: const [SandElement.wood],
+      elementBudget: 160,
+      placeableMachines: const {
+        MachineType.launcher: 1,
+        MachineType.conveyor: 1,
+      },
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Sloped left launch ramp
-        e.drawLine(8, 22, 40, 34, 2, SandElement.bedrock);
-        // Receiving ramp to diamond basket
-        e.drawLine(70, 44, 96, 56, 2, SandElement.bedrock);
-        e.fillRect(96, 56, 16, 3, SandElement.bedrock);
-        e.fillRect(109, 44, 3, 15, SandElement.bedrock);
+        e.elementBudget = 160;
+        // High diamond basket is locked!
+        e.addNoBuildZone(82, 20, 34, 56, label: 'Låst');
+
+        // Upper-left launch chute
+        e.drawLine(8, 20, 34, 32, 2, SandElement.bedrock);
+        // Middle landing deck before final spring jump
+        e.fillRect(54, 52, 24, 4, SandElement.bedrock);
+
+        // High right diamond basket
+        e.fillRect(86, 44, 24, 3, SandElement.bedrock);
+        e.fillRect(107, 24, 3, 23, SandElement.bedrock);
 
         e.addActor(
           id: 'ball12',
           type: ActorType.ball,
-          x: 15,
-          y: 16,
+          x: 14,
+          y: 14,
           vx: 0.55,
-          locked: false,
+          locked: true,
         );
         e.diamond = DiamondGoal(
-          gx: 101,
-          gy: 50,
-          radius: 7,
+          gx: 98,
+          gy: 36,
+          radius: 8,
           type: DiamondGoalType.ball,
           targetAmount: 4,
         );
       },
     ),
 
-    // Level 13: Mouse Hamster Wheel powers Fan -> Sand to Diamond
+    // Level 13: Mouse Hamster Wheel + Wire -> Fan -> Sand!
     ElementLabLevel(
       id: 'level_13_mouse_wheel',
       number: 13,
-      title: 'Muse-hjulet',
-      hint: 'Lok musen gennem vandhjulet med Ost så blæseren blæser sandet til diamanten!',
-      allowedElements: const [SandElement.wood, SandElement.sand],
-      placeableActors: const {ActorType.cheese: 3, ActorType.mouse: 2},
+      title: 'Hamster-kraftværket',
+      hint: 'FORBIND vandhjulet til blæseren og lok musen gennem hjulet med Ost så sandet blæser til diamanten!',
+      placeableActors: const {ActorType.cheese: 3, ActorType.mouse: 1},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Mouse track passing right through the waterwheel
+        // Right half (fan, sand pipe, diamond) is locked!
+        e.addNoBuildZone(48, 4, 68, 72, label: 'Låst');
+
         e.fillRect(6, 62, 56, 4, SandElement.bedrock);
         e.fillRect(60, 46, 3, 20, SandElement.bedrock);
         e.addActor(
@@ -762,6 +1021,7 @@ class ElementLabLevels {
           facing: 1,
           locked: true,
         );
+        // Unwired waterwheel!
         e.addMachine(
           id: 'wheel13',
           type: MachineType.waterWheel,
@@ -770,14 +1030,12 @@ class ElementLabLevels {
           w: 12,
           h: 12,
           locked: true,
-          targetIds: ['fan13'],
         );
 
-        // Fan + sand pipe above
         e.addMachine(
           id: 'fan13',
           type: MachineType.fan,
-          gx: 48,
+          gx: 50,
           gy: 24,
           w: 8,
           h: 10,
@@ -788,7 +1046,7 @@ class ElementLabLevels {
         e.addMachine(
           id: 'sand_pipe13',
           type: MachineType.emitter,
-          gx: 60,
+          gx: 62,
           gy: 6,
           dir: MachineDirection.down,
           emitterElement: SandElement.sand,
@@ -796,88 +1054,121 @@ class ElementLabLevels {
           alwaysOn: true,
         );
 
-        // Chasm divider & right catch basket
-        e.fillRect(76, 42, 3, 34, SandElement.bedrock);
-        e.fillRect(76, 68, 34, 3, SandElement.bedrock);
-        e.fillRect(107, 36, 3, 35, SandElement.bedrock);
+        e.fillRect(76, 42, 3, 30, SandElement.bedrock);
+        e.fillRect(76, 70, 30, 3, SandElement.bedrock);
+        e.fillRect(103, 42, 3, 31, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate13',
+          type: MachineType.pressurePlate,
+          gx: 80,
+          gy: 66,
+          w: 22,
+          h: 4,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
-          gx: 92,
-          gy: 58,
+          gx: 98,
+          gy: 30,
           radius: 7,
-          type: DiamondGoalType.sand,
-          targetAmount: 22,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate13'],
         );
       },
     ),
 
-    // Level 14: Cat bats Ball onto Spring Launcher into high Diamond
+    // Level 14: Cat Bats Ball -> Spring -> Portal -> Locked Diamond Vault!
     ElementLabLevel(
       id: 'level_14_cat_kicks_ball',
       number: 14,
-      title: 'Katten og bolden',
-      hint: 'Sæt en Kat bag bolden så den sparker bolden op på fjederen til diamanten!',
-      allowedElements: const [SandElement.wood],
-      placeableActors: const {ActorType.cat: 2, ActorType.ball: 2},
+      title: 'Kat, Fjeder & Portal',
+      hint: '1) Sæt en Kat bag bolden → 2) Sæt Fjeder (→) → 3) Sæt Portal Ind i luften og FORBIND til Portal Ud!',
+      placeableMachines: const {
+        MachineType.launcher: 1,
+        MachineType.portalIn: 1,
+      },
+      placeableActors: const {ActorType.cat: 1},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Flat play floor
-        e.fillRect(8, 62, 74, 4, SandElement.bedrock);
+        // Sealed right vault & ball starting area are locked!
+        e.addNoBuildZone(82, 4, 34, 72, label: 'Låst');
+
+        e.fillRect(8, 62, 70, 4, SandElement.bedrock);
         // Stationary ball waiting to be batted
         e.addActor(
           id: 'ball14',
           type: ActorType.ball,
-          x: 42,
+          x: 40,
           y: 58,
           vx: 0,
-          locked: false,
-        );
-        // Spring launcher angled up-right
-        e.addMachine(
-          id: 'spring14',
-          type: MachineType.launcher,
-          gx: 64,
-          gy: 58,
-          w: 14,
-          h: 4,
-          dir: MachineDirection.right,
           locked: true,
-          alwaysOn: true,
         );
 
-        // High right diamond basket
-        e.fillRect(84, 52, 26, 3, SandElement.bedrock);
-        e.fillRect(107, 28, 3, 27, SandElement.bedrock);
+        // Sealed diamond vault on right with Portal Out inside
+        e.fillRect(84, 8, 26, 3, SandElement.bedrock);
+        e.fillRect(84, 8, 3, 62, SandElement.bedrock);
+        e.fillRect(107, 8, 3, 62, SandElement.bedrock);
+        e.fillRect(84, 68, 26, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'pout14',
+          type: MachineType.portalOut,
+          gx: 92,
+          gy: 14,
+          w: 10,
+          h: 8,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
-          gx: 96,
-          gy: 44,
-          radius: 8,
+          gx: 97,
+          gy: 56,
+          radius: 7,
           type: DiamondGoalType.ball,
           targetAmount: 4,
         );
       },
     ),
 
-    // Level 15: Splash the Cat with Water so it leaps onto Pressure Plate -> opens Ball Gate
+    // Level 15: Route Water Pipe to Splash Cat -> Cat leaps onto Plate -> Wire Plate -> Ball Gate!
     ElementLabLevel(
       id: 'level_15_wet_cat',
       number: 15,
       title: 'Vandskræk-katten',
-      hint: 'Sprøjt Vand på katten (eller lok med en mus) så den hopper op på vægtknappen!',
-      allowedElements: const [SandElement.water, SandElement.wood],
-      placeableActors: const {ActorType.mouse: 2, ActorType.ball: 1},
+      hint: 'Led vandet fra røret ned på katten (med Bånd/Træ) og FORBIND knappen til bold-porten!',
+      allowedElements: const [SandElement.wood],
+      elementBudget: 160,
+      placeableMachines: const {MachineType.conveyor: 1},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Lower-left cat basin with step up to pressure plate
-        e.fillRect(8, 62, 32, 4, SandElement.bedrock);
-        e.fillRect(36, 54, 24, 4, SandElement.bedrock);
-        e.fillRect(58, 40, 3, 18, SandElement.bedrock);
+        e.elementBudget = 160;
+        // Lock the right ball chute & diamond!
+        e.addNoBuildZone(62, 4, 54, 72, label: 'Låst');
+
+        // Offset water pipe on top-left (misses cat unless routed!)
+        e.addMachine(
+          id: 'water_pipe15',
+          type: MachineType.emitter,
+          gx: 8,
+          gy: 8,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.water,
+          locked: true,
+          alwaysOn: true,
+        );
+
+        // Lower-left cat perch with left wall, drain, and easy 4-cell hop onto plate15!
+        e.fillRect(16, 28, 3, 32, SandElement.bedrock);
+        e.fillRect(21, 60, 17, 4, SandElement.bedrock);
+        e.fillRect(36, 56, 24, 4, SandElement.bedrock);
+        e.fillRect(58, 40, 3, 20, SandElement.bedrock);
         e.addActor(
           id: 'cat15',
           type: ActorType.cat,
-          x: 24,
-          y: 57,
+          x: 27,
+          y: 55,
           facing: -1,
           locked: true,
         );
@@ -885,14 +1176,13 @@ class ElementLabLevels {
           id: 'plate15',
           type: MachineType.pressurePlate,
           gx: 40,
-          gy: 50,
+          gy: 52,
           w: 16,
           h: 4,
           locked: true,
-          targetIds: ['gate15'],
         );
 
-        // Upper-right ball chute blocked by vertical gate15 (with left backstop!)
+        // Upper-right ball chute blocked by vertical gate15
         e.fillRect(64, 10, 3, 14, SandElement.bedrock);
         e.drawLine(66, 20, 108, 38, 2, SandElement.bedrock);
         e.fillRect(108, 26, 3, 18, SandElement.bedrock);
@@ -901,8 +1191,8 @@ class ElementLabLevels {
           type: ActorType.ball,
           x: 71,
           y: 15,
-          vx: 0.3,
-          locked: false,
+          vx: 0.35,
+          locked: true,
         );
         e.addMachine(
           id: 'gate15',
@@ -926,38 +1216,90 @@ class ElementLabLevels {
       },
     ),
 
-    // Level 16: Portal Burn & Ball Drop
+    // Level 16: Portal Burn + Mouse Gate Ball Release!
     ElementLabLevel(
       id: 'level_16_portal_ball',
       number: 16,
-      title: 'Portal-bolden',
-      hint: 'Send først Ild gennem portalen for at brænde trægulvet — og rul så en Bold ind!',
-      allowedElements: const [SandElement.fire, SandElement.oil],
-      placeableActors: const {ActorType.ball: 3},
+      title: 'Ild-portalen & bolden',
+      hint: 'Blæs ilden ind i portalen for at brænde træet — og lok musen til knappen (FORBIND til porten) for at slippe bolden!',
+      placeableMachines: const {
+        MachineType.fan: 1,
+        MachineType.conveyor: 1,
+      },
+      placeableActors: const {ActorType.cheese: 2},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Conveyor feeding into Portal In
+        // Sealed right vault is completely locked!
+        e.addNoBuildZone(64, 4, 52, 72, label: 'Låst');
+
+        // Locked Fire Pipe emitting rising flames right in front of Portal In!
         e.addMachine(
-          id: 'belt16',
-          type: MachineType.conveyor,
-          gx: 12,
-          gy: 56,
-          w: 32,
-          h: 4,
-          dir: MachineDirection.right,
+          id: 'fire_pipe16',
+          type: MachineType.emitter,
+          gx: 34,
+          gy: 54,
+          dir: MachineDirection.up,
+          emitterElement: SandElement.fire,
           locked: true,
           alwaysOn: true,
         );
+        // Backstop wall behind Portal In so rolling balls drop straight inside!
+        e.fillRect(58, 32, 3, 26, SandElement.bedrock);
         e.addMachine(
           id: 'pin16',
           type: MachineType.portalIn,
-          gx: 46,
-          gy: 50,
-          w: 10,
-          h: 10,
+          gx: 47,
+          gy: 44,
+          w: 11,
+          h: 12,
           locked: true,
           targetIds: ['pout16'],
+        );
+
+        // Upper-left ball held by gate16 -> rolls onto conveyor into Portal In!
+        e.fillRect(8, 12, 3, 14, SandElement.bedrock);
+        e.drawLine(10, 22, 36, 30, 2, SandElement.bedrock);
+        e.addActor(
+          id: 'ball16',
+          type: ActorType.ball,
+          x: 15,
+          y: 17,
+          vx: 0.3,
+          locked: true,
+        );
+        e.addMachine(
+          id: 'gate16',
+          type: MachineType.gate,
+          gx: 24,
+          gy: 14,
+          w: 4,
+          h: 13,
+          dir: MachineDirection.down,
+          locked: true,
+          alwaysOn: false,
+        );
+
+        // Bottom-left mouse + unwired pressure plate -> delays ball while fire burns wood!
+        e.fillRect(6, 68, 48, 4, SandElement.bedrock);
+        e.fillRect(52, 58, 3, 14, SandElement.bedrock);
+        e.addActor(
+          id: 'mouse16',
+          type: ActorType.mouse,
+          x: 12,
+          y: 64,
+          facing: 1,
+          locked: true,
+        );
+        e.addMachine(
+          id: 'plate16',
+          type: MachineType.pressurePlate,
+          gx: 36,
+          gy: 64,
+          w: 14,
+          h: 4,
+          locked: true,
         );
 
         // Sealed bedrock vault on right
@@ -965,7 +1307,6 @@ class ElementLabLevels {
         e.fillRect(66, 8, 3, 62, SandElement.bedrock);
         e.fillRect(107, 8, 3, 62, SandElement.bedrock);
         e.fillRect(66, 68, 44, 3, SandElement.bedrock);
-
         e.addMachine(
           id: 'pout16',
           type: MachineType.portalOut,
@@ -975,7 +1316,6 @@ class ElementLabLevels {
           h: 8,
           locked: true,
         );
-        // Burnable wooden shelf right below Portal Out (2 cells down so fire/oil ignites it cleanly!)
         e.fillRect(69, 28, 38, 4, SandElement.wood);
 
         e.diamond = DiamondGoal(
@@ -988,22 +1328,21 @@ class ElementLabLevels {
       },
     ),
 
-    // Level 17: Cat chases Mouse onto Spring Launcher -> upper Pressure Plate
+    // Level 17: Cat chases Mouse onto YOUR Spring -> Upper Plate -> Wire Gate!
     ElementLabLevel(
       id: 'level_17_cat_chases_mouse',
       number: 17,
       title: 'Kat efter mus!',
-      hint: 'Slip en Kat løs bag musen så den hopper på fjederen op til vægtknappen!',
-      allowedElements: const [SandElement.wood],
-      placeableActors: const {
-        ActorType.cat: 2,
-        ActorType.cheese: 2,
-        ActorType.mouse: 2,
-      },
+      hint: '1) Sæt en Fjeder (→) på gulvet → 2) Sæt en Kat bag musen → 3) FORBIND knappen til vandporten!',
+      placeableMachines: const {MachineType.launcher: 1},
+      placeableActors: const {ActorType.cat: 1},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Lower floor with Mouse & Spring
+        // Right half (upper plate, water tank, gate & diamond) is locked!
+        e.addNoBuildZone(58, 4, 58, 72, label: 'Låst');
+
         e.fillRect(8, 66, 52, 4, SandElement.bedrock);
         e.addActor(
           id: 'mouse17',
@@ -1013,19 +1352,8 @@ class ElementLabLevels {
           facing: -1,
           locked: true,
         );
-        e.addMachine(
-          id: 'spring17',
-          type: MachineType.launcher,
-          gx: 44,
-          gy: 62,
-          w: 12,
-          h: 4,
-          dir: MachineDirection.right,
-          locked: true,
-          alwaysOn: true,
-        );
 
-        // Upper ledge with Pressure Plate
+        // Upper ledge with unwired Pressure Plate
         e.fillRect(58, 48, 24, 4, SandElement.bedrock);
         e.fillRect(79, 34, 3, 18, SandElement.bedrock);
         e.addMachine(
@@ -1036,7 +1364,6 @@ class ElementLabLevels {
           w: 15,
           h: 4,
           locked: true,
-          targetIds: ['gate17'],
         );
 
         // Right water tank & Diamond
@@ -1054,45 +1381,119 @@ class ElementLabLevels {
           alwaysOn: false,
         );
         e.fillRect(84, 56, 3, 16, SandElement.bedrock);
-        e.fillRect(110, 56, 3, 16, SandElement.bedrock);
-        e.fillRect(84, 70, 29, 3, SandElement.bedrock);
+        e.fillRect(108, 56, 3, 16, SandElement.bedrock);
+        e.fillRect(84, 70, 27, 3, SandElement.bedrock);
+        e.addMachine(
+          id: 'goal_plate17',
+          type: MachineType.pressurePlate,
+          gx: 88,
+          gy: 66,
+          w: 18,
+          h: 4,
+          locked: true,
+        );
         e.diamond = DiamondGoal(
           gx: 98,
-          gy: 62,
+          gy: 46,
           radius: 7,
-          type: DiamondGoalType.water,
-          targetAmount: 30,
+          type: DiamondGoalType.power,
+          targetAmount: 14,
+          requiredTriggerIds: const ['goal_plate17'],
         );
       },
     ),
 
-    // Level 18: Gunpowder Bowling Blast
+    // Level 18: Gunpowder Conveyor + Mouse Triggered Fire & Bowling Ball!
     ElementLabLevel(
       id: 'level_18_bowling_blast',
       number: 18,
       title: 'Bowling-braget',
-      hint: 'Spræng stenmuren med Krudt og Ild så bolden kan rulle hele vejen til diamanten!',
-      allowedElements: const [
-        SandElement.gunpowder,
-        SandElement.fire,
-        SandElement.spark,
-        SandElement.wood,
-      ],
-      placeableActors: const {ActorType.ball: 4},
+      hint: '1) Bånd til krudt mod muren → 2) Ost til musen → 3) FORBIND knappen til både ild-røret og bold-porten!',
+      placeableMachines: const {MachineType.conveyor: 1},
+      placeableActors: const {ActorType.cheese: 2},
+      canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Long sloped bowling ramp from upper left to lower right
-        e.drawLine(8, 24, 98, 56, 2, SandElement.bedrock);
-        e.fillRect(96, 56, 16, 3, SandElement.bedrock);
-        e.fillRect(109, 44, 3, 15, SandElement.bedrock);
+        // Stone wall & diamond lane are locked!
+        e.addNoBuildZone(48, 12, 68, 64, label: 'Låst');
 
-        // Blastable stone wall blocking the middle of the ramp
-        e.fillRect(50, 22, 4, 19, SandElement.stone);
+        // Lower-middle bowling ramp from left to Diamond (clear of the upper powder conveyor!)
+        e.fillRect(6, 30, 3, 15, SandElement.bedrock);
+        e.drawLine(8, 42, 98, 60, 2, SandElement.bedrock);
+        e.fillRect(96, 60, 16, 3, SandElement.bedrock);
+        e.fillRect(109, 46, 3, 17, SandElement.bedrock);
+
+        // Waiting ball held back by gate18!
+        e.addActor(
+          id: 'ball18',
+          type: ActorType.ball,
+          x: 13,
+          y: 37,
+          vx: 0.4,
+          locked: true,
+        );
+        e.addMachine(
+          id: 'gate18',
+          type: MachineType.gate,
+          gx: 20,
+          gy: 32,
+          w: 4,
+          h: 14,
+          dir: MachineDirection.down,
+          locked: true,
+          alwaysOn: false,
+        );
+
+        // Gunpowder pipe + unwired lava-igniter pipe above the stone wall!
+        e.addMachine(
+          id: 'powder_pipe18',
+          type: MachineType.emitter,
+          gx: 26,
+          gy: 6,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.gunpowder,
+          locked: true,
+          alwaysOn: true,
+        );
+        e.addMachine(
+          id: 'fire_pipe18',
+          type: MachineType.emitter,
+          gx: 42,
+          gy: 30,
+          dir: MachineDirection.down,
+          emitterElement: SandElement.lava,
+          locked: true,
+          alwaysOn: false,
+        );
+
+        // Blastable stone wall blocking the bowling ramp
+        e.fillRect(50, 34, 4, 19, SandElement.stone);
+
+        // Bottom-left Mouse + unwired plate18 (controls both fire_pipe18 and gate18!)
+        e.fillRect(6, 68, 40, 4, SandElement.bedrock);
+        e.fillRect(43, 58, 3, 14, SandElement.bedrock);
+        e.addActor(
+          id: 'mouse18',
+          type: ActorType.mouse,
+          x: 12,
+          y: 64,
+          facing: 1,
+          locked: true,
+        );
+        e.addMachine(
+          id: 'plate18',
+          type: MachineType.pressurePlate,
+          gx: 28,
+          gy: 64,
+          w: 14,
+          h: 4,
+          locked: true,
+        );
 
         e.diamond = DiamondGoal(
           gx: 102,
-          gy: 50,
+          gy: 54,
           radius: 7,
           type: DiamondGoalType.ball,
           targetAmount: 4,
@@ -1100,26 +1501,28 @@ class ElementLabLevels {
       },
     ),
 
-    // Level 19: Cheese Express (Fan/Conveyor delivers Cheese to Mouse -> opens Ball Gate)
+    // Level 19: Cheese Express (Fan blows Cheese across chasm to locked Mouse -> Wire Plate -> Ball Gate!)
     ElementLabLevel(
       id: 'level_19_cheese_delivery',
       number: 19,
       title: 'Oste-ekspressen',
-      hint: 'Brug Blæser eller Transportbånd til at sende Ost over kløften til musen!',
-      allowedElements: const [SandElement.wood, SandElement.sand],
+      hint: 'Blæs Ost over kløften til musen med en Blæser — og FORBIND vægtknappen til bold-porten!',
       placeableMachines: const {
         MachineType.fan: 1,
         MachineType.conveyor: 1,
       },
-      placeableActors: const {ActorType.cheese: 3, ActorType.ball: 1},
+      placeableActors: const {ActorType.cheese: 2},
       canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Left delivery shelf (elevated so blown/conveyed cheese sails easily across the gap!)
+        // Entire right side (mouse balcony, lower ball chute & diamond) is locked!
+        e.addNoBuildZone(56, 4, 60, 72, label: 'Låst');
+
+        // Elevated left delivery shelf
         e.fillRect(8, 30, 38, 4, SandElement.bedrock);
 
-        // Right mouse balcony (low curb on left keeps mouse on balcony while blown cheese sails over!)
+        // Right mouse balcony
         e.fillRect(58, 40, 52, 4, SandElement.bedrock);
         e.fillRect(58, 37, 3, 7, SandElement.bedrock);
         e.fillRect(107, 20, 3, 24, SandElement.bedrock);
@@ -1131,6 +1534,7 @@ class ElementLabLevels {
           facing: 1,
           locked: true,
         );
+        // Unwired pressure plate!
         e.addMachine(
           id: 'plate19',
           type: MachineType.pressurePlate,
@@ -1139,10 +1543,9 @@ class ElementLabLevels {
           w: 16,
           h: 4,
           locked: true,
-          targetIds: ['gate19'],
         );
 
-        // Lower ball ramp held back by gate19 (with left backstop so ball waits safely!)
+        // Lower ball ramp held back by gate19
         e.fillRect(58, 42, 3, 14, SandElement.bedrock);
         e.drawLine(60, 52, 104, 68, 2, SandElement.bedrock);
         e.fillRect(104, 54, 3, 17, SandElement.bedrock);
@@ -1152,7 +1555,7 @@ class ElementLabLevels {
           x: 65,
           y: 47,
           vx: 0.35,
-          locked: false,
+          locked: true,
         );
         e.addMachine(
           id: 'gate19',
@@ -1176,34 +1579,28 @@ class ElementLabLevels {
       },
     ),
 
-    // Level 20: The Ultimate Incredible Machine Finale (Mouse + Water + Ball + Wheel + Spring + Portal!)
+    // Level 20: The Ultimate 5-Stage Incredible Machine Finale!
     ElementLabLevel(
       id: 'level_20_grand_finale',
       number: 20,
       title: 'Kæmpe-maskinen',
-      hint: 'Lok musen hen på knappen med Ost (eller Kat) — og se hele kædereaktionen låse diamanten op!',
-      allowedElements: const [
-        SandElement.sand,
-        SandElement.water,
-        SandElement.wood,
-        SandElement.fire,
-      ],
+      hint: 'Byg hele kæden: Ost til mus → FORBIND knap→port A → Bånd til vandhjul → FORBIND hjul→port B → Fjeder til portal!',
       placeableMachines: const {
-        MachineType.fan: 1,
+        MachineType.conveyor: 1,
         MachineType.launcher: 1,
       },
       placeableActors: const {
-        ActorType.cheese: 3,
-        ActorType.cat: 2,
-        ActorType.mouse: 2,
-        ActorType.ball: 2,
+        ActorType.cheese: 2,
+        ActorType.cat: 1,
       },
       canWire: true,
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
+        // Right diamond vault & upper tank locked!
+        e.addNoBuildZone(86, 4, 30, 72, label: 'Låst');
 
-        // Stage 1: Mouse + Pressure Plate on bottom left -> opens Gate A
+        // Stage 1: Mouse + unwired Pressure Plate on bottom left
         e.fillRect(6, 68, 42, 4, SandElement.bedrock);
         e.fillRect(45, 56, 3, 16, SandElement.bedrock);
         e.addActor(
@@ -1222,7 +1619,6 @@ class ElementLabLevels {
           w: 15,
           h: 4,
           locked: true,
-          targetIds: ['gate20_a'],
         );
 
         // Stage 2: Upper-left chamber holding Ball + Water above Gate A
@@ -1234,7 +1630,7 @@ class ElementLabLevels {
           type: ActorType.ball,
           x: 29,
           y: 12,
-          locked: false,
+          locked: true,
         );
         e.addMachine(
           id: 'gate20_a',
@@ -1247,42 +1643,19 @@ class ElementLabLevels {
           alwaysOn: false,
         );
 
-        // Stage 3: Conveyor carries Ball & Water into Waterwheel -> opens Gate B
-        e.addMachine(
-          id: 'belt20',
-          type: MachineType.conveyor,
-          gx: 18,
-          gy: 38,
-          w: 32,
-          h: 4,
-          dir: MachineDirection.right,
-          locked: true,
-          alwaysOn: true,
-        );
+        // Stage 3: Unwired Waterwheel (player places Conveyor below gate20_a to reach it!)
         e.addMachine(
           id: 'wheel20',
           type: MachineType.waterWheel,
-          gx: 50,
-          gy: 32,
+          gx: 46,
+          gy: 36,
           w: 11,
           h: 11,
           locked: true,
-          targetIds: ['gate20_b'],
         );
 
-        // Stage 4: Spring bounces Ball into Portal In -> Portal Out drops through Gate B onto Diamond!
-        e.fillRect(50, 62, 24, 3, SandElement.bedrock);
-        e.addMachine(
-          id: 'spring20',
-          type: MachineType.launcher,
-          gx: 54,
-          gy: 58,
-          w: 14,
-          h: 4,
-          dir: MachineDirection.right,
-          locked: true,
-          alwaysOn: true,
-        );
+        // Stage 4: Landing floor below wheel20 (player places Spring Launcher here to bounce into pin20!)
+        e.fillRect(48, 62, 26, 3, SandElement.bedrock);
         e.addMachine(
           id: 'pin20',
           type: MachineType.portalIn,
@@ -1294,7 +1667,7 @@ class ElementLabLevels {
           targetIds: ['pout20'],
         );
 
-        // Right diamond vault
+        // Stage 5: Right diamond vault with Gate B
         e.fillRect(88, 8, 3, 62, SandElement.bedrock);
         e.fillRect(108, 8, 3, 62, SandElement.bedrock);
         e.fillRect(88, 68, 23, 3, SandElement.bedrock);
@@ -1328,7 +1701,7 @@ class ElementLabLevels {
       },
     ),
 
-    // Free Sandbox!
+    // Free Sandbox (100% unrestricted, live physics!)
     ElementLabLevel(
       id: 'sandbox_free',
       number: 0,
@@ -1367,11 +1740,9 @@ class ElementLabLevels {
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Stone volcano cone
         e.drawLine(34, 75, 55, 36, 4, SandElement.stone);
         e.drawLine(86, 75, 65, 36, 4, SandElement.stone);
         e.fillRect(55, 42, 10, 34, SandElement.lava);
-        // Lava emitter inside crater
         e.addMachine(
           type: MachineType.emitter,
           gx: 56,
@@ -1380,7 +1751,6 @@ class ElementLabLevels {
           emitterElement: SandElement.lava,
           alwaysOn: true,
         );
-        // Rain cloud emitters
         e.addMachine(
           type: MachineType.emitter,
           gx: 18,
@@ -1397,7 +1767,6 @@ class ElementLabLevels {
           emitterElement: SandElement.water,
           alwaysOn: true,
         );
-        // Sand beaches and plants on sides
         e.fillRect(4, 68, 28, 9, SandElement.sand);
         e.fillRect(88, 68, 28, 9, SandElement.sand);
         e.fillRect(14, 62, 4, 6, SandElement.plant);
@@ -1411,7 +1780,6 @@ class ElementLabLevels {
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Sand faucet -> Conveyor -> Launcher -> Portal -> Waterwheel -> Fan!
         e.addMachine(
           id: 'pipe_sand',
           type: MachineType.emitter,
@@ -1477,7 +1845,6 @@ class ElementLabLevels {
           dir: MachineDirection.left,
           alwaysOn: false,
         );
-        // Little pool of water on bottom right
         e.fillRect(80, 62, 34, 14, SandElement.water);
       },
     ),
@@ -1488,7 +1855,6 @@ class ElementLabLevels {
       setup: (e) {
         e.clearAll();
         e.addBorderWalls();
-        // Multi-level playground with ramps, conveyor, spring, portals, cats, mice, cheese & balls!
         e.fillRect(6, 66, 108, 4, SandElement.bedrock);
         e.drawLine(10, 26, 46, 38, 2, SandElement.bedrock);
         e.addMachine(

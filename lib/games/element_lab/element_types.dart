@@ -511,6 +511,39 @@ class PhysicsActor {
   }
 }
 
+/// Rectangular grid zone where the player cannot paint or place parts/actors.
+/// Used in puzzle levels to protect the Diamond vault, tanks, and key targets
+/// so the player must solve the level by engineering a chain reaction!
+class NoBuildZone {
+  const NoBuildZone({
+    required this.gx,
+    required this.gy,
+    required this.w,
+    required this.h,
+    this.label,
+  });
+
+  final int gx;
+  final int gy;
+  final int w;
+  final int h;
+  final String? label;
+
+  bool containsCell(int x, int y) =>
+      x >= gx && x < gx + w && y >= gy && y < gy + h;
+
+  bool overlapsRect(int rx, int ry, int rw, int rh) =>
+      rx < gx + w && rx + rw > gx && ry < gy + h && ry + rh > gy;
+
+  bool overlapsCircle(double cx, double cy, double r) {
+    final closestX = cx.clamp(gx.toDouble(), (gx + w).toDouble());
+    final closestY = cy.clamp(gy.toDouble(), (gy + h).toDouble());
+    final dx = cx - closestX;
+    final dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
+  }
+}
+
 class DiamondGoal {
   DiamondGoal({
     required this.gx,

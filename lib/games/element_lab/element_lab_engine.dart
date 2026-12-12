@@ -13,6 +13,24 @@ enum SimSoundEvent {
   ballBounce,
 }
 
+class EngineSnapshot {
+  EngineSnapshot({
+    required this.grid,
+    required this.colorVar,
+    required this.life,
+    required this.machines,
+    required this.actors,
+    required this.elementUsed,
+  });
+
+  final Uint8List grid;
+  final Uint8List colorVar;
+  final Uint8List life;
+  final List<MachineNode> machines;
+  final List<PhysicsActor> actors;
+  final int elementUsed;
+}
+
 class ElementLabEngine {
   ElementLabEngine({int? seed})
       : _rng = math.Random(seed),
@@ -38,7 +56,12 @@ class ElementLabEngine {
 
   final List<MachineNode> machines = [];
   final List<PhysicsActor> actors = [];
+  final List<NoBuildZone> noBuildZones = [];
   DiamondGoal? diamond;
+
+  /// Optional paint-cell budget in puzzle levels (`null` = unlimited).
+  int? elementBudget;
+  int elementUsed = 0;
 
   int tick = 0;
   int _currentStamp = 0;
@@ -99,7 +122,10 @@ class ElementLabEngine {
     if (!keepMachines) {
       machines.clear();
       actors.clear();
+      noBuildZones.clear();
       diamond = null;
+      elementBudget = null;
+      elementUsed = 0;
       _nextMachineId = 1;
       _nextActorId = 1;
     } else {
@@ -113,6 +139,146 @@ class ElementLabEngine {
         diamond!.currentAmount = 0;
         diamond!.unlocked = false;
       }
+    }
+    _rebuildMachineSolidMask();
+  }
+
+  void addNoBuildZone(int gx, int gy, int w, int h, {String? label}) {
+    noBuildZones.add(NoBuildZone(gx: gx, gy: gy, w: w, h: h, label: label));
+  }
+
+  bool isInNoBuildZone(int x, int y) {
+    for (final z in noBuildZones) {
+      if (z.containsCell(x, y)) return true;
+    }
+    return false;
+  }
+
+  bool canPlaceMachineAt(int gx, int gy, int w, int h, {String? ignoreId}) {
+    if (gx < 2 || gy < 2 || gx + w > width - 2 || gy + h > height - 2) {
+      return false;
+    }
+    for (final z in noBuildZones) {
+      if (z.overlapsRect(gx, gy, w, h)) return false;
+    }
+    for (final m in machines) {
+      if (m.id == ignoreId) continue;
+      if (gx < m.gx + m.w &&
+          gx + w > m.gx &&
+          gy < m.gy + m.h &&
+          gy + h > m.gy) {
+        return false;
+      }
+    }
+    // Don't place directly on top of bedrock level walls
+    for (var yy = gy; yy < gy + h; yy++) {
+      for (var xx = gx; xx < gx + w; xx++) {
+        if (getCell(xx, yy) == SandElement.bedrock) return false;
+      }
+    }
+    return true;
+  }
+
+  bool canPlaceActorAt(double x, double y, double radius) {
+    if (x - radius < 2 ||
+        y - radius < 2 ||
+        x + radius > width - 2 ||
+        y + radius > height - 2) {
+      return false;
+    }
+    for (final z in noBuildZones) {
+      if (z.overlapsCircle(x, y, radius)) return false;
+    }
+    return !_actorCollidesAt(x, y, radius);
+  }
+
+  EngineSnapshot takeSnapshot() {
+    return EngineSnapshot(
+      grid: Uint8List.fromList(grid),
+      colorVar: Uint8List.fromList(colorVar),
+      life: Uint8List.fromList(life),
+      machines: [
+        for (final m in machines)
+          MachineNode(
+            id: m.id,
+            type: m.type,
+            gx: m.gx,
+            gy: m.gy,
+            w: m.w,
+            h: m.h,
+            dir: m.dir,
+            locked: m.locked,
+            targetIds: List<String>.from(m.targetIds),
+            emitterElement: m.emitterElement,
+            channelColor: m.channelColor,
+            alwaysOn: m.alwaysOn,
+          ),
+      ],
+      actors: [
+        for (final a in actors)
+          PhysicsActor(
+            id: a.id,
+            type: a.type,
+            x: a.x,
+            y: a.y,
+            vx: a.vx,
+            vy: a.vy,
+            facing: a.facing,
+            locked: a.locked,
+          ),
+      ],
+      elementUsed: elementUsed,
+    );
+  }
+
+  void restoreSnapshot(EngineSnapshot snap) {
+    grid.setAll(0, snap.grid);
+    colorVar.setAll(0, snap.colorVar);
+    life.setAll(0, snap.life);
+    _stamp.fillRange(0, cellCount, 0);
+    tick = 0;
+    frameEvents.clear();
+    elementUsed = snap.elementUsed;
+
+    machines
+      ..clear()
+      ..addAll([
+        for (final m in snap.machines)
+          MachineNode(
+            id: m.id,
+            type: m.type,
+            gx: m.gx,
+            gy: m.gy,
+            w: m.w,
+            h: m.h,
+            dir: m.dir,
+            locked: m.locked,
+            targetIds: List<String>.from(m.targetIds),
+            emitterElement: m.emitterElement,
+            channelColor: m.channelColor,
+            alwaysOn: m.alwaysOn,
+          ),
+      ]);
+
+    actors
+      ..clear()
+      ..addAll([
+        for (final a in snap.actors)
+          PhysicsActor(
+            id: a.id,
+            type: a.type,
+            x: a.x,
+            y: a.y,
+            vx: a.vx,
+            vy: a.vy,
+            facing: a.facing,
+            locked: a.locked,
+          ),
+      ]);
+
+    if (diamond != null) {
+      diamond!.currentAmount = 0;
+      diamond!.unlocked = false;
     }
     _rebuildMachineSolidMask();
   }
@@ -142,30 +308,47 @@ class ElementLabEngine {
     int radius,
     SandElement element, {
     bool overwriteBedrock = true,
+    bool enforceZones = false,
   }) {
     final dx = (x1 - x0).abs();
     final dy = (y1 - y0).abs();
     final steps = math.max(dx, dy);
     if (steps == 0) {
-      paintBrush(x0, y0, radius, element, overwriteBedrock: overwriteBedrock);
+      paintBrush(
+        x0,
+        y0,
+        radius,
+        element,
+        overwriteBedrock: overwriteBedrock,
+        enforceZones: enforceZones,
+      );
       return;
     }
     for (var s = 0; s <= steps; s++) {
       final t = s / steps;
       final cx = (x0 + (x1 - x0) * t).round();
       final cy = (y0 + (y1 - y0) * t).round();
-      paintBrush(cx, cy, radius, element, overwriteBedrock: overwriteBedrock);
+      paintBrush(
+        cx,
+        cy,
+        radius,
+        element,
+        overwriteBedrock: overwriteBedrock,
+        enforceZones: enforceZones,
+      );
     }
   }
 
-  void paintBrush(
+  bool paintBrush(
     int cx,
     int cy,
     int radius,
     SandElement element, {
     bool overwriteBedrock = false,
     bool spray = false,
+    bool enforceZones = false,
   }) {
+    var blockedByZone = false;
     final r2 = radius * radius;
     for (var dy = -radius; dy <= radius; dy++) {
       for (var dx = -radius; dx <= radius; dx++) {
@@ -173,6 +356,10 @@ class ElementLabEngine {
         final x = cx + dx;
         final y = cy + dy;
         if (!inBounds(x, y)) continue;
+        if (enforceZones && isInNoBuildZone(x, y)) {
+          blockedByZone = true;
+          continue;
+        }
         if (_machineSolid[y * width + x] != 0 &&
             element != SandElement.empty &&
             !overwriteBedrock) {
@@ -198,9 +385,20 @@ class ElementLabEngine {
             !_isStaticSolid(element)) {
           continue;
         }
+        if (enforceZones && elementBudget != null) {
+          if (element == SandElement.empty) {
+            if (cur != SandElement.empty && elementUsed > 0) {
+              elementUsed--;
+            }
+          } else if (cur == SandElement.empty) {
+            if (elementUsed >= elementBudget!) continue;
+            elementUsed++;
+          }
+        }
         setCell(x, y, element, overwriteBedrock: overwriteBedrock);
       }
     }
+    return !blockedByZone;
   }
 
   void addBorderWalls({int thickness = 2}) {
@@ -338,6 +536,28 @@ class ElementLabEngine {
       }
       return true;
     }
+  }
+
+  bool moveMachine(MachineNode node, int newGx, int newGy) {
+    if (node.locked) return false;
+    final clampedX = newGx.clamp(2, width - node.w - 2);
+    final clampedY = newGy.clamp(2, height - node.h - 2);
+    if (!canPlaceMachineAt(clampedX, clampedY, node.w, node.h, ignoreId: node.id)) {
+      return false;
+    }
+    if (node.type == MachineType.gate) {
+      for (var yy = node.gy; yy < node.gy + node.h; yy++) {
+        for (var xx = node.gx; xx < node.gx + node.w; xx++) {
+          if (inBounds(xx, yy) && getCell(xx, yy) == SandElement.gateClosed) {
+            setCell(xx, yy, SandElement.empty, overwriteBedrock: true);
+          }
+        }
+      }
+    }
+    node.gx = clampedX;
+    node.gy = clampedY;
+    _rebuildMachineSolidMask();
+    return true;
   }
 
   void rotateMachine(MachineNode node) {
@@ -656,24 +876,35 @@ class ElementLabEngine {
   }
 
   void _stepOil(int x, int y, int i) {
-    if (_hasNeighbor(x, y, SandElement.fire) ||
-        _hasNeighbor(x, y, SandElement.lava) ||
-        _hasNeighbor(x, y, SandElement.spark)) {
-      setCell(x, y, SandElement.fire, initialLife: 32 + _rng.nextInt(25));
-      // Ignite adjacent oil quickly for dramatic surface flames across water!
-      for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -2; dx <= 2; dx++) {
-          final nx = x + dx;
-          final ny = y + dy;
-          if (inBounds(nx, ny) &&
-              getCell(nx, ny) == SandElement.oil &&
-              _rng.nextDouble() < 0.55) {
-            setCell(nx, ny, SandElement.fire,
-                initialLife: 28 + _rng.nextInt(22));
+    // Check if oil is already burning steadily
+    if (life[i] > 0) {
+      life[i] = life[i] - 1;
+      // Emit dancing flames above burning oil
+      if (y > 0 && _isEmptyOrPassable(x, y - 1) && _rng.nextDouble() < 0.28) {
+        setCell(x, y - 1, SandElement.fire, initialLife: 16 + _rng.nextInt(16));
+      }
+      // Spread burn slowly to immediate neighboring oil (creeping wave, not explosive!)
+      if (_rng.nextDouble() < 0.08) {
+        final nx = x + _rng.nextInt(3) - 1;
+        final ny = y + _rng.nextInt(3) - 1;
+        if (inBounds(nx, ny)) {
+          final ni = ny * width + nx;
+          if (grid[ni] == SandElement.oil.index && life[ni] == 0) {
+            life[ni] = 48 + _rng.nextInt(34);
           }
         }
       }
-      return;
+      if (life[i] <= 1) {
+        setCell(x, y, _rng.nextDouble() < 0.35 ? SandElement.fire : SandElement.empty);
+        return;
+      }
+    } else if (_hasNeighbor(x, y, SandElement.fire) ||
+        _hasNeighbor(x, y, SandElement.lava) ||
+        _hasNeighbor(x, y, SandElement.spark)) {
+      // Catch fire slowly instead of exploding!
+      if (_rng.nextDouble() < 0.18) {
+        life[i] = 48 + _rng.nextInt(34);
+      }
     }
 
     // Oil floats above water (does NOT sink through water)
@@ -681,7 +912,7 @@ class ElementLabEngine {
   }
 
   void _stepAcid(int x, int y, int i) {
-    // Dissolve neighbors (except bedrock, glass, empty, acid, fire, steam)
+    // Dissolve 1 neighboring solid cell and consume the acid 1:1!
     const dirs = [
       (0, 1),
       (-1, 0),
@@ -703,14 +934,11 @@ class ElementLabEngine {
           ne == SandElement.sand ||
           ne == SandElement.plant ||
           ne == SandElement.gunpowder) {
-        if (_rng.nextDouble() < 0.24) {
+        if (_rng.nextDouble() < 0.22) {
           setCell(nx, ny, SandElement.empty);
-          if (life[i] <= 1) {
-            setCell(x, y, SandElement.empty);
-            return;
-          } else {
-            life[i] = life[i] - 1;
-          }
+          // Acid is consumed by eating the target!
+          setCell(x, y, SandElement.empty);
+          return;
         }
         break;
       } else if (ne == SandElement.water) {
@@ -749,7 +977,10 @@ class ElementLabEngine {
         } else if (ne == SandElement.wood) {
           final ni = ny * width + nx;
           if (life[ni] == 0) life[ni] = 70 + _rng.nextInt(40);
-        } else if (ne == SandElement.oil || ne == SandElement.plant) {
+        } else if (ne == SandElement.oil) {
+          final ni = ny * width + nx;
+          if (life[ni] == 0) life[ni] = 45 + _rng.nextInt(30);
+        } else if (ne == SandElement.plant) {
           setCell(nx, ny, SandElement.fire);
         } else if (ne == SandElement.gunpowder) {
           _explode(nx, ny, radius: 7);
@@ -849,7 +1080,9 @@ class ElementLabEngine {
         } else if (ne == SandElement.plant && _rng.nextDouble() < 0.45) {
           setCell(nx, ny, SandElement.fire, initialLife: 20 + _rng.nextInt(15));
         } else if (ne == SandElement.oil) {
-          setCell(nx, ny, SandElement.fire, initialLife: 32 + _rng.nextInt(24));
+          if (life[ni] == 0 && _rng.nextDouble() < 0.2) {
+            life[ni] = 48 + _rng.nextInt(34);
+          }
         } else if (ne == SandElement.ice && _rng.nextDouble() < 0.4) {
           setCell(nx, ny, SandElement.water);
         } else if (ne == SandElement.water && _rng.nextDouble() < 0.45) {
@@ -964,45 +1197,43 @@ class ElementLabEngine {
   }
 
   void _stepPlant(int x, int y, int i) {
-    // Carry hydration upward through the plant vine so watering the base grows the tip!
-    if (life[i] > 0) {
-      final topY = y - 1;
-      // Try to pass hydration to a higher plant cell first
-      var passed = false;
-      for (final dx in const [0, -1, 1]) {
-        if (inBounds(x + dx, topY) &&
-            grid[topY * width + (x + dx)] == SandElement.plant.index &&
-            life[topY * width + (x + dx)] < 20) {
-          life[topY * width + (x + dx)] += 1;
-          life[i] -= 1;
-          passed = true;
+    // Grow gently (~10 Hz) instead of explosively every tick!
+    if (life[i] <= 0 || tick % 6 != 0) return;
+
+    final topY = y - 1;
+    var passed = false;
+    for (final dx in const [0, -1, 1]) {
+      if (inBounds(x + dx, topY) &&
+          grid[topY * width + (x + dx)] == SandElement.plant.index &&
+          life[topY * width + (x + dx)] < 8) {
+        life[topY * width + (x + dx)] += 1;
+        life[i] -= 1;
+        passed = true;
+        break;
+      }
+    }
+    if (!passed) {
+      final upward = <(int, int)>[
+        (x, y - 1),
+        (x - 1, y - 1),
+        (x + 1, y - 1),
+      ]..shuffle(_rng);
+      var grew = false;
+      for (final (nx, ny) in upward) {
+        if (_isEmptyOrPassable(nx, ny)) {
+          setCell(nx, ny, SandElement.plant, initialLife: math.max(0, life[i] - 1));
+          life[i] = 0;
+          grew = true;
           break;
         }
       }
-      if (!passed) {
-        // Sprout a new vine segment preferring upward growth so beanstalks climb!
-        final upward = <(int, int)>[
-          (x, y - 1),
-          (x - 1, y - 1),
-          (x + 1, y - 1),
-        ]..shuffle(_rng);
-        var grew = false;
-        for (final (nx, ny) in upward) {
+      if (!grew) {
+        final sideways = <(int, int)>[(x - 1, y), (x + 1, y)]..shuffle(_rng);
+        for (final (nx, ny) in sideways) {
           if (_isEmptyOrPassable(nx, ny)) {
-            setCell(nx, ny, SandElement.plant, initialLife: life[i] - 1);
+            setCell(nx, ny, SandElement.plant, initialLife: math.max(0, life[i] - 1));
             life[i] = 0;
-            grew = true;
             break;
-          }
-        }
-        if (!grew) {
-          final sideways = <(int, int)>[(x - 1, y), (x + 1, y)]..shuffle(_rng);
-          for (final (nx, ny) in sideways) {
-            if (_isEmptyOrPassable(nx, ny)) {
-              setCell(nx, ny, SandElement.plant, initialLife: life[i] - 1);
-              life[i] = 0;
-              break;
-            }
           }
         }
       }
@@ -1012,8 +1243,8 @@ class ElementLabEngine {
   bool _growPlantFrom(int px, int py) {
     if (!inBounds(px, py)) return false;
     final pi = py * width + px;
-    if (life[pi] < 24) {
-      life[pi] = (life[pi] + 4).clamp(0, 24);
+    if (life[pi] < 8) {
+      life[pi] = (life[pi] + 1).clamp(0, 8);
       return true;
     }
     return false;
@@ -1183,10 +1414,12 @@ class ElementLabEngine {
               };
             }
           }
-          final needed = math.max(8.0, m.w * 1.4);
+          final needed = math.max(8.0, m.w * 1.35);
           final targetEnergy = (weightCells / needed).clamp(0.0, 1.0);
-          m.energy += (targetEnergy - m.energy) * 0.25;
-          m.isActive = m.energy >= 0.45;
+          // Fast press-down, gentle hold release so mice/balls trigger gates smoothly!
+          final rate = targetEnergy >= m.energy ? 0.35 : 0.04;
+          m.energy += (targetEnergy - m.energy) * rate;
+          m.isActive = m.energy >= 0.42;
 
         case MachineType.waterWheel:
           var hits = 0;
@@ -1405,6 +1638,10 @@ class ElementLabEngine {
           final i = row * width + x;
           final e = SandElement.values[grid[i]];
           if (!_isMovable(e)) continue;
+          // Fans sustain blown flames so flamethrower puzzles feel crisp & dramatic!
+          if (e == SandElement.fire && life[i] < 24) {
+            life[i] = 24;
+          }
           // Push 1–2 cells along wind with gentle upward lift so streams arc over gaps
           final liftY = (dist < 18 && _rng.nextDouble() < 0.45) ? row - 1 : row;
           final pushSteps = _rng.nextDouble() < 0.65 ? 2 : 1;
@@ -1663,20 +1900,24 @@ class ElementLabEngine {
         }
       }
 
-      // Gravity & liquid buoyancy
-      if (waterHits >= 4) {
-        a.vy = a.vy * 0.86 - 0.06;
+      // Gravity & liquid buoyancy (only float upward when submerged in a real pool, not in falling spray!)
+      if (waterHits >= 16) {
+        a.vy = a.vy * 0.86 - 0.05;
         a.vx *= 0.92;
-        if (a.type == ActorType.cat && a.alertTicks < 20) {
-          // Cats hate water! Startled leap away!
-          a.vy = -1.75;
-          a.facing = -a.facing;
-          a.vx = a.facing * 1.1;
-          a.alertTicks = 45;
-          frameEvents.add(SimSoundEvent.springLaunch);
-        }
       } else {
         a.vy += 0.14;
+      }
+
+      if (waterHits >= 4 &&
+          a.type == ActorType.cat &&
+          a.alertTicks == 0 &&
+          (a.grounded || waterHits >= 16)) {
+        // Cats hate water! One dramatic startled leap away from the splash!
+        a.vy = -1.85;
+        a.facing = -a.facing;
+        a.vx = a.facing * 1.45;
+        a.alertTicks = 55;
+        frameEvents.add(SimSoundEvent.springLaunch);
       }
 
       // Fire/lava hazard reaction
@@ -2236,11 +2477,19 @@ class ElementLabEngine {
           b = 255;
           a = 230;
         case SandElement.oil:
-          final sheen = (v & 15);
-          r = 108 + sheen;
-          g = 56 + sheen;
-          b = 28 + (sheen * 2);
-          a = 235;
+          if (l > 0) {
+            // Burning oil glows warm fiery amber-orange!
+            final flicker = ((tick * 11 + v) & 63);
+            r = (230 + flicker ~/ 2).clamp(0, 255);
+            g = (95 + flicker).clamp(0, 255);
+            b = 24;
+          } else {
+            final sheen = (v & 15);
+            r = 108 + sheen;
+            g = 56 + sheen;
+            b = 28 + (sheen * 2);
+            a = 235;
+          }
         case SandElement.plant:
           final leaf = (v & 31) - 16;
           r = (34 + leaf ~/ 2).clamp(0, 255);

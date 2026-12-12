@@ -41,6 +41,12 @@ class _ElementLabGameState extends State<ElementLabGame>
   int _brushRadius = 3; // 2 = S, 3 = M, 5 = L
   bool _paused = false;
 
+  // Puzzle Build -> Start -> Tweak (Incredible Machine) state
+  bool _isRunning = false;
+  EngineSnapshot? _blueprintSnapshot;
+  MachineNode? _draggingMachine;
+  bool _didDragMachine = false;
+
   // Wire mode state
   String? _wireSourceId;
 
@@ -99,7 +105,9 @@ class _ElementLabGameState extends State<ElementLabGame>
     _engine.renderToRgba();
     _requestImageDecode();
 
-    _selectedElement = lvl.allowedElements.first;
+    _selectedElement = lvl.allowedElements.isNotEmpty
+        ? lvl.allowedElements.first
+        : SandElement.wood;
     _eraserMode = false;
     _wireSourceId = null;
     if (lvl.placeableActors.isNotEmpty) {
@@ -108,15 +116,26 @@ class _ElementLabGameState extends State<ElementLabGame>
     if (lvl.placeableMachines.isNotEmpty) {
       _selectedMachine = lvl.placeableMachines.keys.first;
     }
-    // Start directly on Figurer tab for actor-focused puzzle levels!
-    if (!lvl.isSandbox &&
-        lvl.placeableActors.isNotEmpty &&
-        lvl.allowedElements.length <= 2) {
+
+    // Pick the most helpful default tab for this level
+    if (lvl.isSandbox) {
+      _toolTab = _ToolTab.elements;
+    } else if (lvl.allowedElements.isEmpty && lvl.placeableMachines.isNotEmpty) {
+      _toolTab = _ToolTab.machines;
+    } else if (lvl.allowedElements.isEmpty && lvl.placeableActors.isNotEmpty) {
       _toolTab = _ToolTab.actors;
+    } else if (lvl.allowedElements.isEmpty && lvl.canWire) {
+      _toolTab = _ToolTab.wire;
     } else {
       _toolTab = _ToolTab.elements;
     }
-    _paused = false;
+
+    // Puzzle levels start paused in Build Mode; Free Sandbox runs live!
+    _isRunning = lvl.isSandbox;
+    _paused = !lvl.isSandbox;
+    _blueprintSnapshot = null;
+    _draggingMachine = null;
+    _didDragMachine = false;
     _showVictoryCard = false;
     _activePointerCell = null;
     _lastPaintCell = null;
@@ -126,6 +145,34 @@ class _ElementLabGameState extends State<ElementLabGame>
     if (mounted) {
       setState(() {});
     }
+  }
+
+  void _startPuzzleRun() {
+    if (_level.isSandbox || _isRunning) return;
+    SoundEngine.instance.playBonus();
+    _blueprintSnapshot = _engine.takeSnapshot();
+    _isRunning = true;
+    _paused = false;
+    _wireSourceId = null;
+    _eraserMode = false;
+    _draggingMachine = null;
+    _showToast('Maskinen kører! 🚀');
+    setState(() {});
+  }
+
+  void _stopAndEditBlueprint() {
+    if (_level.isSandbox || !_isRunning) return;
+    SoundEngine.instance.playClick();
+    if (_blueprintSnapshot != null) {
+      _engine.restoreSnapshot(_blueprintSnapshot!);
+      _engine.renderToRgba();
+      _requestImageDecode();
+    }
+    _isRunning = false;
+    _paused = true;
+    _showVictoryCard = false;
+    _showToast('Tilbage til din tegning — justér og prøv igen! 🔧');
+    setState(() {});
   }
 
   void _loadSandboxPreset(SandboxPreset preset) {
@@ -186,10 +233,12 @@ class _ElementLabGameState extends State<ElementLabGame>
       }
     }
 
-    // Continuous pouring while holding pointer down on canvas
+    // Continuous pouring while holding pointer down on canvas (only in Sandbox or Build Mode)
     if (_isPointerDown &&
         _activePointerCell != null &&
+        (_level.isSandbox || !_isRunning) &&
         _toolTab == _ToolTab.elements &&
+        _level.allowedElements.isNotEmpty &&
         !_eraserMode &&
         _isContinuousPourElement(_selectedElement)) {
       _engine.paintBrush(
@@ -198,6 +247,7 @@ class _ElementLabGameState extends State<ElementLabGame>
         _brushRadius,
         _selectedElement,
         overwriteBedrock: _level.isSandbox,
+        enforceZones: !_level.isSandbox,
         spray: _selectedElement != SandElement.water &&
             _selectedElement != SandElement.oil &&
             _selectedElement != SandElement.acid,
@@ -307,6 +357,12 @@ class _ElementLabGameState extends State<ElementLabGame>
     _lastPaintCell = cell;
     _isPointerDown = true;
 
+    if (!_level.isSandbox && _isRunning) {
+      _showToast('Tryk 🔧 Tilpas for at ændre din maskine!');
+      setState(() {});
+      return;
+    }
+
     if (_toolTab == _ToolTab.wire) {
       _handleWireTap(cell);
       return;
@@ -326,6 +382,7 @@ class _ElementLabGameState extends State<ElementLabGame>
           _brushRadius + 1,
           SandElement.empty,
           overwriteBedrock: _level.isSandbox,
+          enforceZones: !_level.isSandbox,
         );
       }
       setState(() {});
@@ -338,22 +395,28 @@ class _ElementLabGameState extends State<ElementLabGame>
     }
 
     if (_toolTab == _ToolTab.machines) {
-      _handleMachineTap(cell);
+      _handleMachineDown(cell);
       return;
     }
 
-    // Element painting
-    _engine.paintBrush(
+    if (_level.allowedElements.isEmpty) return;
+
+    // Element painting (respects No-Build zones & ink budget in puzzle levels!)
+    final ok = _engine.paintBrush(
       cell.x,
       cell.y,
       _brushRadius,
       _selectedElement,
       overwriteBedrock: _level.isSandbox,
+      enforceZones: !_level.isSandbox,
       spray: _isContinuousPourElement(_selectedElement) &&
           _selectedElement != SandElement.water &&
           _selectedElement != SandElement.oil &&
           _selectedElement != SandElement.acid,
     );
+    if (!ok) {
+      _showToast('🚫 Låst zone — byg udenfor!');
+    }
     setState(() {});
   }
 
@@ -363,11 +426,28 @@ class _ElementLabGameState extends State<ElementLabGame>
     _activePointerCell = cell;
 
     if (!_isPointerDown) return;
+    if (!_level.isSandbox && _isRunning) return;
+
+    // Drag-to-move unlocked machines in Build Mode!
+    if (_draggingMachine != null) {
+      final m = _draggingMachine!;
+      final targetX = cell.x - m.w ~/ 2;
+      final targetY = cell.y - m.h ~/ 2;
+      if ((targetX - m.gx).abs() >= 1 || (targetY - m.gy).abs() >= 1) {
+        if (_engine.moveMachine(m, targetX, targetY)) {
+          _didDragMachine = true;
+        }
+      }
+      setState(() {});
+      return;
+    }
+
     if (_toolTab == _ToolTab.wire ||
         _toolTab == _ToolTab.machines ||
         _toolTab == _ToolTab.actors) {
       return;
     }
+    if (!_eraserMode && _level.allowedElements.isEmpty) return;
 
     final prev = _lastPaintCell ?? cell;
     final targetElement = _eraserMode ? SandElement.empty : _selectedElement;
@@ -380,11 +460,23 @@ class _ElementLabGameState extends State<ElementLabGame>
       radius,
       targetElement,
       overwriteBedrock: _level.isSandbox,
+      enforceZones: !_level.isSandbox,
     );
     _lastPaintCell = cell;
   }
 
   void _handleCanvasUp() {
+    // If the player tapped (without dragging) an unlocked machine, rotate it!
+    if (_draggingMachine != null && !_didDragMachine) {
+      final m = _draggingMachine!;
+      if (!m.locked && m.type.canRotate) {
+        _engine.rotateMachine(m);
+        SoundEngine.instance.playClick();
+        _showToast('Drejede ${m.type.label} (${m.dir.arrow})');
+      }
+    }
+    _draggingMachine = null;
+    _didDragMachine = false;
     _isPointerDown = false;
     _activePointerCell = null;
     _lastPaintCell = null;
@@ -395,6 +487,17 @@ class _ElementLabGameState extends State<ElementLabGame>
     if (remaining <= 0) {
       SoundEngine.instance.playWrong();
       _showToast('Ingen ${_selectedActor.label} tilbage — brug Visk for at flytte!');
+      setState(() {});
+      return;
+    }
+    if (!_level.isSandbox &&
+        !_engine.canPlaceActorAt(
+          cell.x.toDouble(),
+          cell.y.toDouble(),
+          _selectedActor.radius,
+        )) {
+      SoundEngine.instance.playWrong();
+      _showToast('🚫 Låst zone eller væg — placer et frit sted!');
       setState(() {});
       return;
     }
@@ -409,30 +512,28 @@ class _ElementLabGameState extends State<ElementLabGame>
       vx: _selectedActor == ActorType.ball ? 0.35 : 0.0,
     );
     SoundEngine.instance.playPop();
-    _showToast('Slap ${_selectedActor.emoji} ${_selectedActor.label} løs!');
+    _showToast('Placerede ${_selectedActor.emoji} ${_selectedActor.label}!');
     setState(() {});
   }
 
-  void _handleMachineTap(math.Point<int> cell) {
-    // Tapping an existing unlocked machine rotates it!
+  void _handleMachineDown(math.Point<int> cell) {
+    // Grab existing unlocked machine to drag (or tap to rotate on pointer-up!)
     final existing = _engine.findMachineAt(cell.x, cell.y, padding: 1);
     if (existing != null) {
-      if (!existing.locked && existing.type.canRotate) {
-        _engine.rotateMachine(existing);
-        SoundEngine.instance.playClick();
-        _showToast('Drejede ${existing.type.label} (${existing.dir.arrow})');
-        setState(() {});
-      } else if (existing.locked) {
+      if (!existing.locked) {
+        _draggingMachine = existing;
+        _didDragMachine = false;
+      } else {
         _showToast('${existing.type.label} sidder fast i banen');
-        setState(() {});
       }
+      setState(() {});
       return;
     }
 
     final remaining = _remainingMachineCount(_selectedMachine);
     if (remaining <= 0) {
       SoundEngine.instance.playWrong();
-      _showToast('Ingen ${_selectedMachine.label} tilbage — visk en for at flytte!');
+      _showToast('Ingen ${_selectedMachine.label} tilbage — træk eller visk for at flytte!');
       setState(() {});
       return;
     }
@@ -442,7 +543,20 @@ class _ElementLabGameState extends State<ElementLabGame>
     final gy = (cell.y - _selectedMachine.defaultH ~/ 2)
         .clamp(2, ElementLabEngine.height - _selectedMachine.defaultH - 2);
 
-    _engine.addMachine(
+    if (!_level.isSandbox &&
+        !_engine.canPlaceMachineAt(
+          gx,
+          gy,
+          _selectedMachine.defaultW,
+          _selectedMachine.defaultH,
+        )) {
+      SoundEngine.instance.playWrong();
+      _showToast('🚫 Låst zone eller væg — byg udenfor!');
+      setState(() {});
+      return;
+    }
+
+    final placed = _engine.addMachine(
       type: _selectedMachine,
       gx: gx,
       gy: gy,
@@ -452,8 +566,10 @@ class _ElementLabGameState extends State<ElementLabGame>
           _selectedMachine == MachineType.emitter ||
           _selectedMachine == MachineType.launcher,
     );
+    _draggingMachine = placed;
+    _didDragMachine = true;
     SoundEngine.instance.playPop();
-    _showToast('Placerede ${_selectedMachine.label}!');
+    _showToast('Placerede ${_selectedMachine.label}! (Tryk for at dreje)');
     setState(() {});
   }
 
@@ -667,15 +783,23 @@ class _ElementLabGameState extends State<ElementLabGame>
           onTap: _openLevelPicker,
         ),
         const SizedBox(width: 6),
-        _HeaderIconChip(
-          icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-          tooltip: _paused ? 'Start fysik' : 'Pause fysik',
-          color: _paused ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24),
-          onTap: () {
-            SoundEngine.instance.playClick();
-            setState(() => _paused = !_paused);
-          },
-        ),
+        if (_level.isSandbox)
+          _HeaderIconChip(
+            icon: _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+            tooltip: _paused ? 'Start fysik' : 'Pause fysik',
+            color: _paused ? const Color(0xFF4ADE80) : const Color(0xFFFBBF24),
+            onTap: () {
+              SoundEngine.instance.playClick();
+              setState(() => _paused = !_paused);
+            },
+          )
+        else
+          _HeaderIconChip(
+            icon: _isRunning ? Icons.build_rounded : Icons.play_arrow_rounded,
+            tooltip: _isRunning ? 'Tilpas din maskine' : 'Start kædereaktion',
+            color: _isRunning ? const Color(0xFFFBBF24) : const Color(0xFF4ADE80),
+            onTap: _isRunning ? _stopAndEditBlueprint : _startPuzzleRun,
+          ),
       ],
       body: Stack(
         children: [
@@ -753,16 +877,19 @@ class _ElementLabGameState extends State<ElementLabGame>
                                           hoverCell: _hoverCell,
                                           brushRadius: _brushRadius,
                                           selectedMachineType:
-                                              _toolTab == _ToolTab.machines &&
+                                              (_level.isSandbox || !_isRunning) &&
+                                                      _toolTab == _ToolTab.machines &&
                                                       !_eraserMode
                                                   ? _selectedMachine
                                                   : null,
                                           selectedActorType:
-                                              _toolTab == _ToolTab.actors &&
+                                              (_level.isSandbox || !_isRunning) &&
+                                                      _toolTab == _ToolTab.actors &&
                                                       !_eraserMode
                                                   ? _selectedActor
                                                   : null,
                                           eraserMode: _eraserMode,
+                                          buildMode: !_level.isSandbox && !_isRunning,
                                         ),
                                       ),
                                       if (_statusToast != null)
@@ -810,14 +937,18 @@ class _ElementLabGameState extends State<ElementLabGame>
                                               vertical: 4,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFFFBBF24)
-                                                  .withValues(alpha: 0.9),
+                                              color: (_level.isSandbox
+                                                      ? const Color(0xFFFBBF24)
+                                                      : const Color(0xFF38BDF8))
+                                                  .withValues(alpha: 0.92),
                                               borderRadius:
                                                   BorderRadius.circular(12),
                                             ),
-                                            child: const Text(
-                                              'PAUSE',
-                                              style: TextStyle(
+                                            child: Text(
+                                              _level.isSandbox
+                                                  ? 'PAUSE'
+                                                  : '🔧 BYG-TILSTAND',
+                                              style: const TextStyle(
                                                 color: Color(0xFF0F172A),
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w900,
@@ -922,22 +1053,32 @@ class _ElementLabGameState extends State<ElementLabGame>
             ),
           ),
           const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: (diamond?.unlocked ?? false)
-                  ? const Color(0xFFFDE047)
-                  : const Color(0xFF0EA5E9).withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              (diamond?.unlocked ?? false) ? '💎 ÅBEN!' : '💎 $pct%',
-              style: TextStyle(
-                color: (diamond?.unlocked ?? false)
-                    ? const Color(0xFF0F172A)
-                    : const Color(0xFF7DD3FC),
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
+          Material(
+            color: (diamond?.unlocked ?? false)
+                ? const Color(0xFFFDE047)
+                : _isRunning
+                    ? const Color(0xFFF59E0B)
+                    : const Color(0xFF22C55E),
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: (diamond?.unlocked ?? false)
+                  ? null
+                  : (_isRunning ? _stopAndEditBlueprint : _startPuzzleRun),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                child: Text(
+                  (diamond?.unlocked ?? false)
+                      ? '💎 ÅBEN!'
+                      : _isRunning
+                          ? '🔧 Tilpas ($pct%)'
+                          : '▶ START!',
+                  style: const TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
               ),
             ),
           ),
@@ -967,37 +1108,25 @@ class _ElementLabGameState extends State<ElementLabGame>
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                _SmallPillButton(
-                  label: '🧪 Elementer',
-                  selected: _toolTab == _ToolTab.elements && !_eraserMode,
-                  accent: const Color(0xFF38BDF8),
-                  onTap: () {
-                    SoundEngine.instance.playClick();
-                    setState(() {
-                      _toolTab = _ToolTab.elements;
-                      _eraserMode = false;
-                      _wireSourceId = null;
-                    });
-                  },
-                ),
-                if (hasActors) ...[
-                  const SizedBox(width: 6),
+                if (_level.allowedElements.isNotEmpty) ...[
                   _SmallPillButton(
-                    label: '🐾 Figurer',
-                    selected: _toolTab == _ToolTab.actors && !_eraserMode,
-                    accent: const Color(0xFFFB923C),
+                    label: _engine.elementBudget != null
+                        ? '🧪 Byg (${((1 - _engine.elementUsed / _engine.elementBudget!) * 100).clamp(0, 100).round()}%)'
+                        : '🧪 Elementer',
+                    selected: _toolTab == _ToolTab.elements && !_eraserMode,
+                    accent: const Color(0xFF38BDF8),
                     onTap: () {
                       SoundEngine.instance.playClick();
                       setState(() {
-                        _toolTab = _ToolTab.actors;
+                        _toolTab = _ToolTab.elements;
                         _eraserMode = false;
                         _wireSourceId = null;
                       });
                     },
                   ),
+                  const SizedBox(width: 6),
                 ],
                 if (hasMachines) ...[
-                  const SizedBox(width: 6),
                   _SmallPillButton(
                     label: '⚙️ Maskiner',
                     selected: _toolTab == _ToolTab.machines && !_eraserMode,
@@ -1011,9 +1140,25 @@ class _ElementLabGameState extends State<ElementLabGame>
                       });
                     },
                   ),
+                  const SizedBox(width: 6),
+                ],
+                if (hasActors) ...[
+                  _SmallPillButton(
+                    label: '🐾 Figurer',
+                    selected: _toolTab == _ToolTab.actors && !_eraserMode,
+                    accent: const Color(0xFFFB923C),
+                    onTap: () {
+                      SoundEngine.instance.playClick();
+                      setState(() {
+                        _toolTab = _ToolTab.actors;
+                        _eraserMode = false;
+                        _wireSourceId = null;
+                      });
+                    },
+                  ),
+                  const SizedBox(width: 6),
                 ],
                 if (_level.canWire) ...[
-                  const SizedBox(width: 6),
                   _SmallPillButton(
                     label: '🔗 Forbind',
                     selected: _toolTab == _ToolTab.wire,
@@ -1027,8 +1172,8 @@ class _ElementLabGameState extends State<ElementLabGame>
                       });
                     },
                   ),
+                  const SizedBox(width: 6),
                 ],
-                const SizedBox(width: 6),
                 _SmallPillButton(
                   label: '🧽 Visk',
                   selected: _eraserMode,
@@ -1038,13 +1183,13 @@ class _ElementLabGameState extends State<ElementLabGame>
                     setState(() {
                       _eraserMode = !_eraserMode;
                       if (_eraserMode) {
-                        _toolTab = _ToolTab.elements;
                         _wireSourceId = null;
                       }
                     });
                   },
                 ),
-                if (_toolTab == _ToolTab.elements) ...[
+                if (_toolTab == _ToolTab.elements &&
+                    _level.allowedElements.isNotEmpty) ...[
                   const SizedBox(width: 10),
                   for (final (label, radius) in const [
                     ('•', 2),
@@ -1093,14 +1238,52 @@ class _ElementLabGameState extends State<ElementLabGame>
           const SizedBox(height: 8),
 
           // Row 2: Active palette chips
-          if (_toolTab == _ToolTab.wire)
+          if (_eraserMode)
+            _buildEraserHelperBar()
+          else if (_toolTab == _ToolTab.wire)
             _buildWireHelperBar()
-          else if (_toolTab == _ToolTab.actors && !_eraserMode)
+          else if (_toolTab == _ToolTab.actors)
             _buildActorPalette()
-          else if (_toolTab == _ToolTab.machines && !_eraserMode)
+          else if (_toolTab == _ToolTab.machines)
+            _buildMachinePalette()
+          else if (_level.allowedElements.isNotEmpty)
+            _buildElementPalette()
+          else if (_level.placeableMachines.isNotEmpty)
             _buildMachinePalette()
           else
-            _buildElementPalette(),
+            _buildActorPalette(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEraserHelperBar() {
+    return Container(
+      height: 50,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFB7185).withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFFB7185).withValues(alpha: 0.45),
+        ),
+      ),
+      child: const Row(
+        children: [
+          Text('🧽', style: TextStyle(fontSize: 20)),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Tryk på en placeret maskine, figur eller tegnet bro for at fjerne den!',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Color(0xFFFECDD3),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
         ],
       ),
     );

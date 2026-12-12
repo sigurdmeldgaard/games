@@ -17,6 +17,7 @@ class ElementLabPainter extends CustomPainter {
     required this.selectedMachineType,
     required this.selectedActorType,
     required this.eraserMode,
+    required this.buildMode,
   });
 
   final ElementLabEngine engine;
@@ -28,6 +29,7 @@ class ElementLabPainter extends CustomPainter {
   final MachineType? selectedMachineType;
   final ActorType? selectedActorType;
   final bool eraserMode;
+  final bool buildMode;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -40,6 +42,11 @@ class ElementLabPainter extends CustomPainter {
       Paint()..color = const Color(0xFF0C1322),
     );
     _paintBlueprintGrid(canvas, size, sx, sy);
+
+    // 1b. Locked No-Build zones (red/amber blueprint hazard hatch)
+    if (engine.noBuildZones.isNotEmpty) {
+      _paintNoBuildZones(canvas, sx, sy);
+    }
 
     // 2. Active fan wind ribbons (behind pixels)
     _paintWindStreams(canvas, sx, sy);
@@ -98,6 +105,44 @@ class ElementLabPainter extends CustomPainter {
     for (var y = 10; y < ElementLabEngine.height; y += 10) {
       final py = y * sy;
       canvas.drawLine(Offset(0, py), Offset(size.width, py), minorPaint);
+    }
+  }
+
+  void _paintNoBuildZones(Canvas canvas, double sx, double sy) {
+    final fillAlpha = buildMode ? 0.11 : 0.04;
+    final lineAlpha = buildMode ? 0.22 : 0.07;
+    final borderAlpha = buildMode ? 0.55 : 0.18;
+
+    for (final z in engine.noBuildZones) {
+      final rect = Rect.fromLTWH(z.gx * sx, z.gy * sy, z.w * sx, z.h * sy);
+      canvas.drawRect(
+        rect,
+        Paint()..color = const Color(0xFFFB7185).withValues(alpha: fillAlpha),
+      );
+
+      // Diagonal hazard stripes clipped to the locked zone
+      canvas.save();
+      canvas.clipRect(rect);
+      final hatchPaint = Paint()
+        ..color = const Color(0xFFFB7185).withValues(alpha: lineAlpha)
+        ..strokeWidth = 1.4;
+      const step = 14.0;
+      for (var d = -rect.height; d < rect.width + rect.height; d += step) {
+        canvas.drawLine(
+          Offset(rect.left + d, rect.top),
+          Offset(rect.left + d - rect.height, rect.bottom),
+          hatchPaint,
+        );
+      }
+      canvas.restore();
+
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = const Color(0xFFFB7185).withValues(alpha: borderAlpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
     }
   }
 
@@ -1068,18 +1113,24 @@ class ElementLabPainter extends CustomPainter {
   ) {
     if (selectedActorType != null) {
       final at = selectedActorType!;
+      final valid = engine.canPlaceActorAt(
+        cell.x.toDouble(),
+        cell.y.toDouble(),
+        at.radius,
+      );
+      final color = valid ? at.accent : const Color(0xFFEF4444);
       final center = Offset((cell.x + 0.5) * sx, (cell.y + 0.5) * sy);
       final r = at.radius * math.min(sx, sy);
       canvas.drawCircle(
         center,
         r,
-        Paint()..color = at.accent.withValues(alpha: 0.28),
+        Paint()..color = color.withValues(alpha: 0.28),
       );
       canvas.drawCircle(
         center,
         r,
         Paint()
-          ..color = at.accent
+          ..color = color
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0,
       );
@@ -1092,6 +1143,8 @@ class ElementLabPainter extends CustomPainter {
           .clamp(2, ElementLabEngine.width - mt.defaultW - 2);
       final gy = (cell.y - mt.defaultH ~/ 2)
           .clamp(2, ElementLabEngine.height - mt.defaultH - 2);
+      final valid = engine.canPlaceMachineAt(gx, gy, mt.defaultW, mt.defaultH);
+      final color = valid ? mt.accent : const Color(0xFFEF4444);
       final rect = Rect.fromLTWH(
         gx * sx,
         gy * sy,
@@ -1100,12 +1153,12 @@ class ElementLabPainter extends CustomPainter {
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, const Radius.circular(6)),
-        Paint()..color = mt.accent.withValues(alpha: 0.25),
+        Paint()..color = color.withValues(alpha: 0.25),
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, const Radius.circular(6)),
         Paint()
-          ..color = mt.accent
+          ..color = color
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.0,
       );
