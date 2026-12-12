@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/game_models.dart';
 import 'brick_breaker/brick_breaker_game.dart';
 import 'doodle_studio/doodle_studio_game.dart';
+import 'element_lab/element_lab_game.dart';
 import 'escape_room/escape_room_os_game.dart';
 import 'math_rockets/math_rockets_game.dart';
 import 'maze/maze_game.dart';
@@ -94,6 +95,16 @@ class GameRegistry {
       gradient: const [Color(0xFFFF9F1C), Color(0xFFFF7B00)],
       ageLabel: '3 til 9 bogstaver',
       builder: (_) => const WordScrambleGame(),
+    ),
+    GameDefinition(
+      id: 'element_lab',
+      title: 'Element-Lab',
+      subtitle: 'Sand, vand, ild og skøre maskiner — lås diamanten op!',
+      emoji: '🧪',
+      category: GameCategory.creative,
+      gradient: const [Color(0xFF06B6D4), Color(0xFF6366F1)],
+      ageLabel: '6–10+ år',
+      builder: (_) => const ElementLabGame(),
     ),
     GameDefinition(
       id: 'prinsesse_malebog',
