@@ -81,9 +81,9 @@ class ElementLabPainter extends CustomPainter {
       _paintActor(canvas, a, sx, sy);
     }
 
-    // 6. Diamond Goal
-    if (engine.diamond != null) {
-      _paintDiamond(canvas, engine.diamond!, sx, sy);
+    // 6. Golf Hole Goal
+    if (engine.goal != null) {
+      _paintGolfGoal(canvas, engine.goal!, sx, sy);
     }
 
     // 7. Wire mode hints & brush/machine placement hover preview
@@ -220,27 +220,6 @@ class ElementLabPainter extends CustomPainter {
           color: src.channelColor,
           active: src.isActive,
           isPortal: src.type == MachineType.portalIn,
-        );
-      }
-    }
-
-    // Draw power cables from required triggers to Diamond in power-goal levels
-    final d = engine.diamond;
-    if (d != null &&
-        d.type == DiamondGoalType.power &&
-        d.requiredTriggerIds.isNotEmpty) {
-      final dp = Offset(d.gx * sx, d.gy * sy);
-      for (final tid in d.requiredTriggerIds) {
-        final src = engine.findMachineById(tid);
-        if (src == null) continue;
-        final p0 = Offset(src.centerX * sx, src.centerY * sy);
-        _drawCable(
-          canvas,
-          p0,
-          dp,
-          color: const Color(0xFFFDE047),
-          active: src.isActive,
-          isPortal: false,
         );
       }
     }
@@ -760,7 +739,7 @@ class ElementLabPainter extends CustomPainter {
     canvas.translate(c.dx, c.dy);
     canvas.rotate(a.rotation);
 
-    // Vibrant orange-red bouncy sports ball with highlight & rotating stripe
+    // Crisp white 3D dimpled golf ball!
     final rect = Rect.fromCircle(center: Offset.zero, radius: r);
     canvas.drawCircle(
       Offset.zero,
@@ -768,29 +747,28 @@ class ElementLabPainter extends CustomPainter {
       Paint()
         ..shader = const RadialGradient(
           center: Alignment(-0.35, -0.35),
-          colors: [Color(0xFFFDE047), Color(0xFFF97316), Color(0xFFDC2626)],
+          colors: [Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF94A3B8)],
         ).createShader(rect),
     );
-    // Rotating seams so spin is clearly visible!
-    final seamPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.78)
-      ..strokeWidth = math.max(1.3, r * 0.14)
-      ..style = PaintingStyle.stroke;
-    canvas.drawLine(Offset(-r * 0.92, 0), Offset(r * 0.92, 0), seamPaint);
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset.zero, radius: r * 0.6),
-      -math.pi / 2,
-      math.pi,
-      false,
-      seamPaint,
-    );
+    // Dimples so rolling spin is super crisp & readable
+    final dimplePaint = Paint()..color = const Color(0xFF64748B).withValues(alpha: 0.45);
+    final dR = math.max(1.0, r * 0.14);
+    for (var i = 0; i < 6; i++) {
+      final angle = i * math.pi / 3;
+      canvas.drawCircle(
+        Offset(math.cos(angle) * r * 0.52, math.sin(angle) * r * 0.52),
+        dR,
+        dimplePaint,
+      );
+    }
+    canvas.drawCircle(Offset.zero, dR, dimplePaint);
     canvas.drawCircle(
       Offset.zero,
       r,
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.55)
+        ..color = Colors.white.withValues(alpha: 0.85)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2,
+        ..strokeWidth = 1.1,
     );
     canvas.restore();
   }
@@ -969,103 +947,97 @@ class ElementLabPainter extends CustomPainter {
     );
   }
 
-  void _paintDiamond(Canvas canvas, DiamondGoal d, double sx, double sy) {
-    final center = Offset(d.gx * sx, d.gy * sy);
-    final r = d.radius * math.min(sx, sy);
-    final pulse = 1.0 + math.sin(d.sparklePhase) * 0.08;
+  void _paintGolfGoal(Canvas canvas, GolfGoal g, double sx, double sy) {
+    final center = Offset(g.gx * sx, g.gy * sy);
+    final r = g.radius * math.min(sx, sy);
 
-    // Aura glow
-    final glowColor =
-        d.unlocked ? const Color(0xFFFDE047) : d.type.color;
+    // Soft glowing beacon halo
     canvas.drawCircle(
       center,
-      r * (d.unlocked ? 1.55 : 1.2) * pulse,
-      Paint()..color = glowColor.withValues(alpha: d.unlocked ? 0.34 : 0.16),
-    );
-
-    // Circular progress ring
-    final ringRect = Rect.fromCircle(center: center, radius: r * 1.08);
-    canvas.drawCircle(
-      center,
-      r * 1.08,
+      r * (g.sunk ? 1.85 : 1.35),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.18)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0,
+        ..color = (g.sunk ? const Color(0xFFFDE047) : const Color(0xFF22C55E))
+            .withValues(alpha: g.sunk ? 0.34 : 0.18),
     );
-    if (d.progress > 0) {
-      canvas.drawArc(
-        ringRect,
-        -math.pi / 2,
-        math.pi * 2 * d.progress,
-        false,
-        Paint()
-          ..color = d.unlocked ? const Color(0xFFFDE047) : d.type.color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.6
-          ..strokeCap = StrokeCap.round,
-      );
-    }
 
-    // Faceted crystal diamond polygon
-    final dr = r * 0.72 * pulse;
-    final diamondPath = Path()
-      ..moveTo(center.dx, center.dy - dr)
-      ..lineTo(center.dx + dr * 0.82, center.dy - dr * 0.18)
-      ..lineTo(center.dx, center.dy + dr)
-      ..lineTo(center.dx - dr * 0.82, center.dy - dr * 0.18)
+    // Green putting-green collar ring
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + r * 0.18), width: r * 2.5, height: r * 1.15),
+      Paint()..color = const Color(0xFF16A34A),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + r * 0.18), width: r * 2.5, height: r * 1.15),
+      Paint()
+        ..color = const Color(0xFF86EFAC)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+
+    // Recessed dark golf cup
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + r * 0.18), width: r * 1.65, height: r * 0.78),
+      Paint()..color = const Color(0xFF020617),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + r * 0.18), width: r * 1.65, height: r * 0.78),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3,
+    );
+
+    // Flagstick rising out of the cup
+    final poleBase = Offset(center.dx, center.dy + r * 0.15);
+    final poleTop = Offset(center.dx, center.dy - r * 2.35);
+    canvas.drawLine(
+      poleBase,
+      poleTop,
+      Paint()
+        ..color = const Color(0xFFF8FAFC)
+        ..strokeWidth = math.max(2.0, r * 0.14)
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Waving red golf pennant flag!
+    final wave = math.sin(g.flagPhase) * r * 0.22;
+    final flagPath = Path()
+      ..moveTo(poleTop.dx, poleTop.dy)
+      ..quadraticBezierTo(
+        poleTop.dx + r * 0.85,
+        poleTop.dy + r * 0.12 + wave,
+        poleTop.dx + r * 1.65,
+        poleTop.dy + r * 0.48 + wave * 0.6,
+      )
+      ..lineTo(poleTop.dx, poleTop.dy + r * 0.92)
       ..close();
-
-    final fillGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: d.unlocked
-          ? const [Color(0xFFFFFFFF), Color(0xFF7DD3FC), Color(0xFFFDE047)]
-          : const [Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF0284C7)],
+    canvas.drawPath(
+      flagPath,
+      Paint()..color = g.sunk ? const Color(0xFFFDE047) : const Color(0xFFEF4444),
     );
     canvas.drawPath(
-      diamondPath,
-      Paint()..shader = fillGradient.createShader(ringRect),
+      flagPath,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.75)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1,
     );
 
-    // Inner facet lines
-    final facetPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.75)
-      ..strokeWidth = 1.2
-      ..style = PaintingStyle.stroke;
-    canvas.drawPath(diamondPath, facetPaint);
-    canvas.drawLine(
-      Offset(center.dx - dr * 0.82, center.dy - dr * 0.18),
-      Offset(center.dx + dr * 0.82, center.dy - dr * 0.18),
-      facetPaint,
-    );
-    canvas.drawLine(
-      Offset(center.dx, center.dy - dr),
-      Offset(center.dx - dr * 0.3, center.dy - dr * 0.18),
-      facetPaint,
-    );
-    canvas.drawLine(
-      Offset(center.dx, center.dy - dr),
-      Offset(center.dx + dr * 0.3, center.dy - dr * 0.18),
-      facetPaint,
-    );
-
-    // Rotating sparkle rays when unlocked
-    if (d.unlocked) {
+    // Golden sparkle burst when ball sinks into the hole!
+    if (g.sunk) {
       final rayPaint = Paint()
         ..color = const Color(0xFFFDE047)
-        ..strokeWidth = 2.0
+        ..strokeWidth = 2.2
         ..strokeCap = StrokeCap.round;
       for (var i = 0; i < 8; i++) {
-        final a = d.sparklePhase * 0.6 + i * math.pi / 4;
+        final a = g.flagPhase * 0.5 + i * math.pi / 4;
         canvas.drawLine(
           Offset(
             center.dx + math.cos(a) * r * 1.15,
             center.dy + math.sin(a) * r * 1.15,
           ),
           Offset(
-            center.dx + math.cos(a) * r * 1.5,
-            center.dy + math.sin(a) * r * 1.5,
+            center.dx + math.cos(a) * r * 1.75,
+            center.dy + math.sin(a) * r * 1.75,
           ),
           rayPaint,
         );

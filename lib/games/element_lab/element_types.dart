@@ -25,6 +25,13 @@ enum SandElement {
     description: 'Lukket port',
     paintable: false,
   ),
+  drain(
+    label: 'Afløb',
+    emoji: '🕳️',
+    color: Color(0xFF1E293B),
+    description: 'Rist som opsuger overskydende vand og sand',
+    paintable: false,
+  ),
   sand(
     label: 'Sand',
     emoji: '🏖️',
@@ -405,28 +412,13 @@ class MachineNode {
   }
 }
 
-enum DiamondGoalType {
-  water('Vand', '💧', Color(0xFF38BDF8)),
-  sand('Sand', '🏖️', Color(0xFFF4C95D)),
-  fire('Varme', '🔥', Color(0xFFFF6B35)),
-  plant('Plante', '🌿', Color(0xFF22C55E)),
-  power('Maskinkraft', '⚡', Color(0xFFFDE047)),
-  ball('Bold', '⚽', Color(0xFFF97316));
-
-  const DiamondGoalType(this.label, this.emoji, this.color);
-
-  final String label;
-  final String emoji;
-  final Color color;
-}
-
 enum ActorType {
   ball(
-    label: 'Bold',
-    emoji: '⚽',
-    description: 'Hopper, ruller på ramper, trykker knapper og skyder fra fjedre!',
-    radius: 3.0,
-    accent: Color(0xFFF97316),
+    label: 'Golfbold',
+    emoji: '⛳',
+    description: 'Få golfbolden i hul! Ruller på ramper, hopper på fjedre og skubbes af blæsere og katte!',
+    radius: 2.8,
+    accent: Color(0xFFF8FAFC),
   ),
   cheese(
     label: 'Ost',
@@ -544,27 +536,19 @@ class NoBuildZone {
   }
 }
 
-class DiamondGoal {
-  DiamondGoal({
+class GolfGoal {
+  GolfGoal({
     required this.gx,
     required this.gy,
-    this.radius = 6,
-    required this.type,
-    required this.targetAmount,
-    this.requiredTriggerIds = const [],
+    this.radius = 5,
   });
 
   final int gx;
   final int gy;
   final int radius;
-  final DiamondGoalType type;
-  final double targetAmount;
-  final List<String> requiredTriggerIds;
 
-  double currentAmount = 0.0;
-  bool unlocked = false;
-  double sparklePhase = 0.0;
+  bool sunk = false;
+  double flagPhase = 0.0;
 
-  double get progress =>
-      targetAmount <= 0 ? (unlocked ? 1.0 : 0.0) : (currentAmount / targetAmount).clamp(0.0, 1.0);
+  double get progress => sunk ? 1.0 : 0.0;
 }

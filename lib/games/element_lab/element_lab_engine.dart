@@ -8,7 +8,7 @@ enum SimSoundEvent {
   machineActivate,
   portalWarp,
   springLaunch,
-  diamondUnlock,
+  holeInOne,
   cheeseEat,
   ballBounce,
 }
@@ -57,7 +57,7 @@ class ElementLabEngine {
   final List<MachineNode> machines = [];
   final List<PhysicsActor> actors = [];
   final List<NoBuildZone> noBuildZones = [];
-  DiamondGoal? diamond;
+  GolfGoal? goal;
 
   /// Optional paint-cell budget in puzzle levels (`null` = unlimited).
   int? elementBudget;
@@ -92,7 +92,9 @@ class ElementLabEngine {
     final i = y * width + x;
     final cur = SandElement.values[grid[i]];
     if (!overwriteBedrock &&
-        (cur == SandElement.bedrock || cur == SandElement.gateClosed) &&
+        (cur == SandElement.bedrock ||
+            cur == SandElement.gateClosed ||
+            cur == SandElement.drain) &&
         element != SandElement.gateClosed) {
       return;
     }
@@ -123,7 +125,7 @@ class ElementLabEngine {
       machines.clear();
       actors.clear();
       noBuildZones.clear();
-      diamond = null;
+      goal = null;
       elementBudget = null;
       elementUsed = 0;
       _nextMachineId = 1;
@@ -135,9 +137,8 @@ class ElementLabEngine {
         m.poweredBySignal = false;
         m.springBounce = 0;
       }
-      if (diamond != null) {
-        diamond!.currentAmount = 0;
-        diamond!.unlocked = false;
+      if (goal != null) {
+        goal!.sunk = false;
       }
     }
     _rebuildMachineSolidMask();
@@ -170,10 +171,11 @@ class ElementLabEngine {
         return false;
       }
     }
-    // Don't place directly on top of bedrock level walls
+    // Don't place directly on top of bedrock level walls or drain grates
     for (var yy = gy; yy < gy + h; yy++) {
       for (var xx = gx; xx < gx + w; xx++) {
-        if (getCell(xx, yy) == SandElement.bedrock) return false;
+        final c = getCell(xx, yy);
+        if (c == SandElement.bedrock || c == SandElement.drain) return false;
       }
     }
     return true;
@@ -276,9 +278,8 @@ class ElementLabEngine {
           ),
       ]);
 
-    if (diamond != null) {
-      diamond!.currentAmount = 0;
-      diamond!.unlocked = false;
+    if (goal != null) {
+      goal!.sunk = false;
     }
     _rebuildMachineSolidMask();
   }
@@ -373,7 +374,9 @@ class ElementLabEngine {
         }
         final cur = SandElement.values[grid[y * width + x]];
         if (!overwriteBedrock &&
-            (cur == SandElement.bedrock || cur == SandElement.gateClosed)) {
+            (cur == SandElement.bedrock ||
+                cur == SandElement.gateClosed ||
+                cur == SandElement.drain)) {
           continue;
         }
         // Don't overwrite solid walls with falling powders/liquids unless empty
@@ -666,12 +669,13 @@ class ElementLabEngine {
     _stepMachines();
     _stepGrid();
     _stepActors();
-    _stepDiamond();
+    _stepGoal();
   }
 
   bool _isStaticSolid(SandElement e) =>
       e == SandElement.bedrock ||
       e == SandElement.gateClosed ||
+      e == SandElement.drain ||
       e == SandElement.stone ||
       e == SandElement.wood ||
       e == SandElement.ice ||
@@ -739,6 +743,8 @@ class ElementLabEngine {
         }
 
         switch (e) {
+          case SandElement.drain:
+            _stepDrain(x, y);
           case SandElement.sand:
             _stepSand(x, y, i);
           case SandElement.gunpowder:
@@ -768,6 +774,22 @@ class ElementLabEngine {
           default:
             break;
         }
+      }
+    }
+  }
+
+  void _stepDrain(int x, int y) {
+    // Absorb any movable fluid/powder/gas touching the floor grate so pits never flood!
+    const neighbors = [(0, -1), (-1, 0), (1, 0), (0, 1)];
+    for (final (dx, dy) in neighbors) {
+      final nx = x + dx;
+      final ny = y + dy;
+      if (!inBounds(nx, ny)) continue;
+      final ni = ny * width + nx;
+      final ne = SandElement.values[grid[ni]];
+      if (_isMovable(ne) || ne == SandElement.spark) {
+        grid[ni] = SandElement.empty.index;
+        life[ni] = 0;
       }
     }
   }
@@ -1224,6 +1246,15 @@ class ElementLabEngine {
           setCell(nx, ny, SandElement.plant, initialLife: math.max(0, life[i] - 1));
           life[i] = 0;
           grew = true;
+          // Gently elevate any golf ball resting on top of the growing beanstalk!
+          for (final a in actors) {
+            if (a.type == ActorType.ball &&
+                (a.x - nx).abs() <= a.radius + 1.5 &&
+                (a.y - ny).abs() <= a.radius + 2.0) {
+              a.y -= 1.25;
+              a.vy = math.min(a.vy, -0.2);
+            }
+          }
           break;
         }
       }
@@ -1339,6 +1370,7 @@ class ElementLabEngine {
         final cur = SandElement.values[grid[i]];
         if (cur == SandElement.bedrock ||
             cur == SandElement.gateClosed ||
+            cur == SandElement.drain ||
             cur == SandElement.glass) {
           continue;
         }
@@ -2324,81 +2356,29 @@ class ElementLabEngine {
     a.y = a.y.clamp(a.radius + 2.0, height - a.radius - 2.0);
   }
 
-  // --- Diamond Goal evaluation ---
+  // --- Golf Hole Goal evaluation ---
 
-  void _stepDiamond() {
-    final d = diamond;
-    if (d == null) return;
-    d.sparklePhase += 0.08;
-    if (d.unlocked) return;
+  void _stepGoal() {
+    final g = goal;
+    if (g == null) return;
+    g.flagPhase += 0.1;
+    if (g.sunk) return;
 
-    if (d.type == DiamondGoalType.ball) {
-      var ballTouched = false;
-      for (final a in actors) {
-        if (a.type != ActorType.ball) continue;
-        final dx = a.x - d.gx;
-        final dy = a.y - d.gy;
-        final reach = d.radius + a.radius + 1.5;
-        if (dx * dx + dy * dy <= reach * reach) {
-          ballTouched = true;
-          break;
-        }
+    for (final a in actors) {
+      if (a.type != ActorType.ball) continue;
+      final dx = a.x - g.gx;
+      final dy = a.y - g.gy;
+      final reach = g.radius + a.radius + 0.8;
+      if (dx * dx + dy * dy <= reach * reach) {
+        // Ball drops smoothly into the golf cup!
+        a.x = g.gx.toDouble();
+        a.y = g.gy.toDouble();
+        a.vx = 0;
+        a.vy = 0;
+        g.sunk = true;
+        frameEvents.add(SimSoundEvent.holeInOne);
+        return;
       }
-      if (ballTouched) {
-        d.currentAmount = (d.currentAmount + 4.0).clamp(0.0, d.targetAmount);
-      }
-    } else if (d.type == DiamondGoalType.power) {
-      if (d.requiredTriggerIds.isEmpty) return;
-      var activeCount = 0;
-      for (final id in d.requiredTriggerIds) {
-        final node = findMachineById(id);
-        if (node != null && node.isActive) {
-          activeCount++;
-        }
-      }
-      if (activeCount == d.requiredTriggerIds.length) {
-        d.currentAmount = (d.currentAmount + 1.0).clamp(0.0, d.targetAmount);
-      } else {
-        d.currentAmount = (d.currentAmount - 0.35).clamp(0.0, d.targetAmount);
-      }
-    } else {
-      var hits = 0;
-      final r = d.radius;
-      final r2 = r * r;
-      for (var dy = -r; dy <= r; dy++) {
-        for (var dx = -r; dx <= r; dx++) {
-          if (dx * dx + dy * dy > r2) continue;
-          final x = d.gx + dx;
-          final y = d.gy + dy;
-          if (!inBounds(x, y)) continue;
-          final e = getCell(x, y);
-          final matches = switch (d.type) {
-            DiamondGoalType.water => e == SandElement.water,
-            DiamondGoalType.sand => e == SandElement.sand,
-            DiamondGoalType.fire =>
-              e == SandElement.fire || e == SandElement.lava || e == SandElement.steam,
-            DiamondGoalType.plant => e == SandElement.plant,
-            DiamondGoalType.power || DiamondGoalType.ball => false,
-          };
-          if (matches) {
-            hits++;
-          }
-        }
-      }
-
-      if (d.type == DiamondGoalType.plant) {
-        if (hits >= 3) {
-          d.currentAmount = (d.currentAmount + hits * 0.45).clamp(0.0, d.targetAmount);
-        }
-      } else if (hits > 0) {
-        d.currentAmount = (d.currentAmount + hits * 0.25).clamp(0.0, d.targetAmount);
-      }
-    }
-
-    if (d.currentAmount >= d.targetAmount) {
-      d.currentAmount = d.targetAmount;
-      d.unlocked = true;
-      frameEvents.add(SimSoundEvent.diamondUnlock);
     }
   }
 
@@ -2436,6 +2416,11 @@ class ElementLabEngine {
           r = stripe ? 245 : 70;
           g = stripe ? 158 : 75;
           b = stripe ? 11 : 85;
+        case SandElement.drain:
+          final bar = ((i % width) & 1) == 0;
+          r = bar ? 30 : 12;
+          g = bar ? 41 : 18;
+          b = bar ? 59 : 30;
         case SandElement.sand:
           final jitter = (v & 31) - 16;
           r = (244 + jitter).clamp(0, 255);

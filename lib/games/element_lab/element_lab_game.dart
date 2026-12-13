@@ -275,7 +275,7 @@ class _ElementLabGameState extends State<ElementLabGame>
     if (_engine.frameEvents.isEmpty) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
-    if (_engine.frameEvents.contains(SimSoundEvent.diamondUnlock)) {
+    if (_engine.frameEvents.contains(SimSoundEvent.holeInOne)) {
       if (!_showVictoryCard) {
         _showVictoryCard = true;
         _celebrationKey++;
@@ -637,7 +637,7 @@ class _ElementLabGameState extends State<ElementLabGame>
                   Row(
                     children: [
                       const Text(
-                        '💎 Vælg bane eller sandkasse',
+                        '⛳ Vælg bane eller sandkasse',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 18,
@@ -719,7 +719,7 @@ class _ElementLabGameState extends State<ElementLabGame>
           child: Row(
             children: [
               Text(
-                lvl.isSandbox ? '🧪' : (done ? '💎' : '🔒'),
+                lvl.isSandbox ? '🧪' : (done ? '⛳' : '🔒'),
                 style: const TextStyle(fontSize: 20),
               ),
               const SizedBox(width: 8),
@@ -760,7 +760,7 @@ class _ElementLabGameState extends State<ElementLabGame>
   @override
   Widget build(BuildContext context) {
     final hasMachines = _level.placeableMachines.isNotEmpty;
-    final diamond = _engine.diamond;
+    final goal = _engine.goal;
     final compact = MediaQuery.sizeOf(context).width < 460;
 
     return GameScaffold(
@@ -771,7 +771,7 @@ class _ElementLabGameState extends State<ElementLabGame>
       onRestart: () => _loadLevel(_levelIndex),
       trailing: [
         _HeaderChip(
-          icon: _level.isSandbox ? Icons.science_rounded : Icons.diamond_rounded,
+          icon: _level.isSandbox ? Icons.science_rounded : Icons.flag_rounded,
           label: _level.isSandbox
               ? (compact ? 'Fri' : 'Sandkasse')
               : (compact
@@ -779,7 +779,7 @@ class _ElementLabGameState extends State<ElementLabGame>
                   : 'Bane ${_level.number}/$_totalPuzzleCount'),
           color: _level.isSandbox
               ? const Color(0xFFC084FC)
-              : const Color(0xFF38BDF8),
+              : const Color(0xFF4ADE80),
           onTap: _openLevelPicker,
         ),
         const SizedBox(width: 6),
@@ -808,7 +808,7 @@ class _ElementLabGameState extends State<ElementLabGame>
               // Compact mission / sandbox preset bar
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: _buildMissionBar(diamond),
+                child: _buildMissionBar(goal),
               ),
 
               // Main interactive physics stage
@@ -984,7 +984,7 @@ class _ElementLabGameState extends State<ElementLabGame>
     );
   }
 
-  Widget _buildMissionBar(DiamondGoal? diamond) {
+  Widget _buildMissionBar(GolfGoal? goal) {
     if (_level.isSandbox) {
       return SizedBox(
         height: 36,
@@ -1005,24 +1005,21 @@ class _ElementLabGameState extends State<ElementLabGame>
       );
     }
 
-    final pct = ((diamond?.progress ?? 0) * 100).round();
+    final sunk = goal?.sunk ?? false;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: (diamond?.unlocked ?? false)
+          color: sunk
               ? const Color(0xFFFDE047)
               : Colors.white.withValues(alpha: 0.1),
         ),
       ),
       child: Row(
         children: [
-          Text(
-            diamond?.type.emoji ?? '💎',
-            style: const TextStyle(fontSize: 18),
-          ),
+          const Text('⛳', style: TextStyle(fontSize: 18)),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -1054,7 +1051,7 @@ class _ElementLabGameState extends State<ElementLabGame>
           ),
           const SizedBox(width: 8),
           Material(
-            color: (diamond?.unlocked ?? false)
+            color: sunk
                 ? const Color(0xFFFDE047)
                 : _isRunning
                     ? const Color(0xFFF59E0B)
@@ -1062,16 +1059,16 @@ class _ElementLabGameState extends State<ElementLabGame>
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: (diamond?.unlocked ?? false)
+              onTap: sunk
                   ? null
                   : (_isRunning ? _stopAndEditBlueprint : _startPuzzleRun),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                 child: Text(
-                  (diamond?.unlocked ?? false)
-                      ? '💎 ÅBEN!'
+                  sunk
+                      ? '⛳ I HUL!'
                       : _isRunning
-                          ? '🔧 Tilpas ($pct%)'
+                          ? '🔧 Tilpas'
                           : '▶ START!',
                   style: const TextStyle(
                     color: Color(0xFF0F172A),
@@ -1605,10 +1602,10 @@ class _ElementLabGameState extends State<ElementLabGame>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('💎✨', style: TextStyle(fontSize: 48)),
+                const Text('⛳🎉', style: TextStyle(fontSize: 48)),
                 const SizedBox(height: 8),
                 const Text(
-                  'Diamant låst op!',
+                  'Golfbold i hul!',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 24,

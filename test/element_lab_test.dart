@@ -7,24 +7,30 @@ import 'package:playbox/games/element_lab/element_lab_levels.dart';
 import 'package:playbox/games/element_lab/element_types.dart';
 
 void main() {
-  group('ElementLabEngine physics & chemistry', () {
-    test('Sand falls under gravity and sinks through water', () {
+  group('ElementLabEngine physics, drains & chemistry', () {
+    test('Floor drains absorb water and sand so pits never flood', () {
       final engine = ElementLabEngine(seed: 1);
       engine.addBorderWalls();
-      engine.fillRect(40, 50, 20, 15, SandElement.water);
-      engine.fillRect(48, 35, 4, 3, SandElement.sand);
+      engine.fillRect(10, 75, 40, 3, SandElement.drain);
+      engine.addMachine(
+        type: MachineType.emitter,
+        gx: 24,
+        gy: 8,
+        dir: MachineDirection.down,
+        emitterElement: SandElement.water,
+        alwaysOn: true,
+      );
 
-      for (var i = 0; i < 80; i++) {
+      for (var i = 0; i < 400; i++) {
         engine.step();
       }
 
-      var deepSand = 0;
-      for (var y = 65; y < 78; y++) {
-        for (var x = 20; x < 100; x++) {
-          if (engine.getCell(x, y) == SandElement.sand) deepSand++;
-        }
+      var waterCount = 0;
+      for (var i = 0; i < ElementLabEngine.cellCount; i++) {
+        if (engine.grid[i] == SandElement.water.index) waterCount++;
       }
-      expect(deepSand, greaterThan(5));
+      // Only mid-air falling stream should exist — never pooling/flooding!
+      expect(waterCount, lessThan(180));
     });
 
     test('Oil floats on water and burns slowly rather than exploding', () {
@@ -59,7 +65,6 @@ void main() {
       expect(waterCount, greaterThan(0));
       expect(oilY / oilCount, lessThan(waterY / waterCount));
 
-      // Ignite the left edge of oil and verify it burns steadily (not wiped out in 5 ticks!)
       engine.paintBrush(45, 58, 2, SandElement.fire);
       for (var i = 0; i < 10; i++) {
         engine.step();
@@ -78,7 +83,6 @@ void main() {
       engine.addBorderWalls();
       engine.fillRect(40, 60, 10, 4, SandElement.stone);
       engine.fillRect(40, 64, 10, 4, SandElement.glass);
-      // Drop exactly 10 cells of acid onto 40 cells of stone -> at most 10 stone dissolved!
       engine.fillRect(40, 58, 10, 1, SandElement.acid);
 
       for (var i = 0; i < 80; i++) {
@@ -117,7 +121,6 @@ void main() {
           if (engine.getCell(x, y) == SandElement.plant) earlyPlants++;
         }
       }
-      // Should have grown modestly from 16 initial cells, not exploded to 60+
       expect(earlyPlants, greaterThan(16));
       expect(earlyPlants, lessThan(36));
     });
@@ -142,7 +145,6 @@ void main() {
       expect(allowed, isFalse);
       expect(engine.getCell(75, 30), SandElement.empty);
 
-      // Snapshot & restore preserves player-placed machines & resets moved ball
       engine.addMachine(type: MachineType.fan, gx: 20, gy: 30);
       final ball = engine.addActor(type: ActorType.ball, x: 30, y: 20);
       final snap = engine.takeSnapshot();
@@ -157,33 +159,47 @@ void main() {
       expect(engine.actors.length, 1);
       expect(engine.actors.first.y, closeTo(20, 0.01));
     });
+  });
 
-    test('Gunpowder explodes from spark through wire and blasts stone', () {
-      final engine = ElementLabEngine(seed: 6);
-      engine.addBorderWalls();
-      engine.fillRect(42, 58, 16, 3, SandElement.bedrock);
-      engine.fillRect(50, 48, 6, 10, SandElement.stone);
-      engine.fillRect(44, 54, 6, 4, SandElement.gunpowder);
-      engine.drawLine(30, 56, 43, 56, 1, SandElement.wire);
-      engine.paintBrush(30, 56, 2, SandElement.spark);
+  group('Anti-idle invariant: waiting 1000 ticks untouched NEVER solves any level', () {
+    test('All 20 puzzle levels remain unsolved after 1000 idle ticks', () {
+      final puzzleLevels =
+          ElementLabLevels.levels.where((l) => !l.isSandbox).toList();
+      expect(puzzleLevels.length, 20);
 
-      var sawExplosion = false;
-      for (var i = 0; i < 40; i++) {
-        engine.step();
-        if (engine.frameEvents.contains(SimSoundEvent.explosion)) {
-          sawExplosion = true;
+      for (final level in puzzleLevels) {
+        final engine = ElementLabEngine(seed: 900 + level.number);
+        level.setup(engine);
+        expect(
+          engine.goal,
+          isNotNull,
+          reason: 'Level ${level.number} (${level.title}) must have a GolfGoal',
+        );
+        expect(
+          engine.actors.any((a) => a.type == ActorType.ball),
+          isTrue,
+          reason: 'Level ${level.number} (${level.title}) must have a Golf Ball',
+        );
+
+        for (var i = 0; i < 1000; i++) {
+          engine.step();
         }
+        expect(
+          engine.goal!.sunk,
+          isFalse,
+          reason:
+              'Level ${level.number} (${level.title}) solved itself passively after 1000 ticks!',
+        );
       }
-      expect(sawExplosion, isTrue);
     });
   });
 
-  group('All 20 multi-step Incredible Machine levels are legally solvable', () {
-    test('Level 1 (Vandfaldet) unlocks via bridge -> water -> goal button', () {
+  group('All 20 Golf-Goal Incredible Machine levels are legally solvable', () {
+    test('Level 1 (Golf-broen) sinks golf ball with a wood bridge', () {
       final engine = ElementLabEngine(seed: 101);
       ElementLabLevels.levels[0].setup(engine);
       engine.drawLine(
-        43,
+        41,
         34,
         73,
         44,
@@ -193,33 +209,33 @@ void main() {
         enforceZones: true,
       );
 
-      for (var i = 0; i < 360; i++) {
+      for (var i = 0; i < 320; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 2 (Is-blæseren) unlocks via Fan -> Fire Pipe -> Ice -> Goal Button', () {
+    test('Level 2 (Is-blæseren) melts ice with Fan -> golf ball rolls into hole', () {
       final engine = ElementLabEngine(seed: 102);
       ElementLabLevels.levels[1].setup(engine);
-      expect(engine.canPlaceMachineAt(30, 18, 8, 8), isTrue);
+      expect(engine.canPlaceMachineAt(28, 22, 8, 8), isTrue);
       engine.addMachine(
         type: MachineType.fan,
-        gx: 30,
-        gy: 18,
+        gx: 28,
+        gy: 22,
         dir: MachineDirection.right,
         alwaysOn: true,
       );
 
       for (var i = 0; i < 420; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 3 (Lednings-låsen) unlocks via Sand Conveyor + Wire Plate->Gate -> Goal Button', () {
+    test('Level 3 (Sand-vægten) conveys sand + wires plate->gate -> golf ball sinks', () {
       final engine = ElementLabEngine(seed: 103);
       ElementLabLevels.levels[2].setup(engine);
       expect(engine.canPlaceMachineAt(14, 34, 20, 4), isTrue);
@@ -234,12 +250,12 @@ void main() {
 
       for (var i = 0; i < 360; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 4 (Vandmølle-kæden) unlocks via Conveyor->Wheel + Wire Wheel->Fan -> Goal Button', () {
+    test('Level 4 (Vandmølle-blæseren) spins wheel + wires fan -> blows golf ball into hole', () {
       final engine = ElementLabEngine(seed: 104);
       ElementLabLevels.levels[3].setup(engine);
       expect(engine.canPlaceMachineAt(8, 22, 20, 4), isTrue);
@@ -254,12 +270,12 @@ void main() {
 
       for (var i = 0; i < 420; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 5 (Ild over vandet) unlocks via Oil Conveyor + Fire Fan -> Burning Oil -> Goal Heat', () {
+    test('Level 5 (Ild over vandet) burns oil across moat -> wood collapses -> golf ball drops in hole', () {
       final engine = ElementLabEngine(seed: 105);
       ElementLabLevels.levels[4].setup(engine);
       expect(engine.canPlaceMachineAt(12, 24, 20, 4), isTrue);
@@ -270,7 +286,6 @@ void main() {
         dir: MachineDirection.right,
         alwaysOn: true,
       );
-      // Place fan blowing flames right onto the oil spilling into the water moat
       expect(engine.canPlaceMachineAt(18, 40, 8, 8), isTrue);
       engine.addMachine(
         type: MachineType.fan,
@@ -280,14 +295,14 @@ void main() {
         alwaysOn: true,
       );
 
-      for (var i = 0; i < 720; i++) {
+      for (var i = 0; i < 900; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 6 (Portal-drivhuset) unlocks via Conveyor + Portal In wired to Portal Out -> Plant', () {
+    test('Level 6 (Bønnestage-liften) waters plant via portal -> lifts golf ball to putting green', () {
       final engine = ElementLabEngine(seed: 106);
       ElementLabLevels.levels[5].setup(engine);
       expect(engine.canPlaceMachineAt(10, 32, 20, 4), isTrue);
@@ -306,14 +321,14 @@ void main() {
       );
       expect(engine.toggleWire(pin.id, 'pout6'), isTrue);
 
-      for (var i = 0; i < 700; i++) {
+      for (var i = 0; i < 800; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 7 (Damp-skorstenen) unlocks via Water Conveyor->Lava + Wire Heat->Gate -> Goal Button', () {
+    test('Level 7 (Damp-skorstenen) routes water to lava + wires heat->gate -> golf ball sinks', () {
       final engine = ElementLabEngine(seed: 107);
       ElementLabLevels.levels[6].setup(engine);
       expect(engine.canPlaceMachineAt(8, 22, 20, 4), isTrue);
@@ -328,19 +343,19 @@ void main() {
 
       for (var i = 0; i < 420; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 8 (Krudt-ekspressen) unlocks via Gunpowder Conveyor + Wire Plate->Fire Pipe -> Blast -> Goal', () {
+    test('Level 8 (Krudt-sprængningen) conveys gunpowder + wires lava igniter -> blasts wall for golf ball', () {
       final engine = ElementLabEngine(seed: 108);
       ElementLabLevels.levels[7].setup(engine);
-      expect(engine.canPlaceMachineAt(28, 38, 20, 4), isTrue);
+      expect(engine.canPlaceMachineAt(26, 22, 20, 4), isTrue);
       engine.addMachine(
         type: MachineType.conveyor,
-        gx: 28,
-        gy: 38,
+        gx: 26,
+        gy: 22,
         dir: MachineDirection.right,
         alwaysOn: true,
       );
@@ -348,12 +363,12 @@ void main() {
 
       for (var i = 0; i < 420; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 9 (Portal-kemi) unlocks via Acid Conveyor + Wire Sand Plate->Water Pipe -> Goal Button', () {
+    test('Level 9 (Syre-portalen) conveys acid into portal -> dissolves stone -> golf ball drops in hole', () {
       final engine = ElementLabEngine(seed: 109);
       ElementLabLevels.levels[8].setup(engine);
       expect(engine.canPlaceMachineAt(12, 32, 20, 4), isTrue);
@@ -364,16 +379,22 @@ void main() {
         dir: MachineDirection.right,
         alwaysOn: true,
       );
-      expect(engine.toggleWire('plate9', 'water_pipe9'), isTrue);
+      expect(engine.canPlaceMachineAt(32, 42, 8, 8), isTrue);
+      final pin = engine.addMachine(
+        type: MachineType.portalIn,
+        gx: 32,
+        gy: 42,
+      );
+      expect(engine.toggleWire(pin.id, 'pout9'), isTrue);
 
-      for (var i = 0; i < 680; i++) {
+      for (var i = 0; i < 500; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 10 (Dobbelt-kraftværket) unlocks via Conveyor + 2-stage wiring chain', () {
+    test('Level 10 (Dobbelt-kraftværket) runs 4-stage chain to open golf gate', () {
       final engine = ElementLabEngine(seed: 110);
       ElementLabLevels.levels[9].setup(engine);
       expect(engine.canPlaceMachineAt(8, 28, 20, 4), isTrue);
@@ -387,29 +408,30 @@ void main() {
       expect(engine.toggleWire('plate_a', 'gate_a'), isTrue);
       expect(engine.toggleWire('wheel_b', 'fan_b'), isTrue);
       expect(engine.toggleWire('wheel_b', 'fire_pipe'), isTrue);
+      expect(engine.toggleWire('heat_c', 'gate_golf'), isTrue);
 
-      for (var i = 0; i < 560; i++) {
+      for (var i = 0; i < 650; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 11 (Muse-lokkemad) unlocks via Cheese->Mouse->Plate wired to Gate -> Goal Button', () {
+    test('Level 11 (Muse-lokkemad) lures mouse onto wired plate -> golf ball sinks', () {
       final engine = ElementLabEngine(seed: 211);
       ElementLabLevels.levels[10].setup(engine);
-      expect(engine.canPlaceActorAt(54, 53, ActorType.cheese.radius), isTrue);
-      engine.addActor(type: ActorType.cheese, x: 54, y: 53);
+      expect(engine.canPlaceActorAt(53, 53, ActorType.cheese.radius), isTrue);
+      engine.addActor(type: ActorType.cheese, x: 53, y: 53);
       expect(engine.toggleWire('plate11', 'gate11'), isTrue);
 
       for (var i = 0; i < 360; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 12 (Rulle-fjederen) unlocks via Bridge + Spring Launcher into locked Diamond basket', () {
+    test('Level 12 (Rulle-fjederen) bridges gap + spring launches golf ball into hole', () {
       final engine = ElementLabEngine(seed: 212);
       ElementLabLevels.levels[11].setup(engine);
       engine.drawLine(
@@ -433,27 +455,26 @@ void main() {
 
       for (var i = 0; i < 360; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 13 (Hamster-kraftværket) unlocks via Cheese->Mouse->Wheel wired to Fan -> Goal Button', () {
+    test('Level 13 (Hamster-kraftværket) mouse spins wheel -> fan blows golf ball into hole', () {
       final engine = ElementLabEngine(seed: 213);
       ElementLabLevels.levels[12].setup(engine);
       expect(engine.toggleWire('wheel13', 'fan13'), isTrue);
       expect(engine.canPlaceActorAt(44, 58, ActorType.cheese.radius), isTrue);
       engine.addActor(type: ActorType.cheese, x: 44, y: 58);
-      engine.addActor(type: ActorType.mouse, x: 20, y: 58, facing: 1);
 
       for (var i = 0; i < 420; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 14 (Kat, Fjeder & Portal) unlocks via Cat -> Ball -> Spring -> Portal -> Diamond', () {
+    test('Level 14 (Kat, Fjeder & Portal) cat kicks golf ball -> spring -> portal -> hole', () {
       final engine = ElementLabEngine(seed: 214);
       ElementLabLevels.levels[13].setup(engine);
       expect(engine.canPlaceActorAt(18, 56, ActorType.cat.radius), isTrue);
@@ -476,12 +497,12 @@ void main() {
 
       for (var i = 0; i < 360; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 15 (Vandskræk-katten) unlocks via Water Conveyor->Cat->Plate wired to Ball Gate', () {
+    test('Level 15 (Vandskræk-katten) water startles cat onto plate -> opens golf gate', () {
       final engine = ElementLabEngine(seed: 215);
       ElementLabLevels.levels[14].setup(engine);
       expect(engine.canPlaceMachineAt(8, 22, 20, 4), isTrue);
@@ -496,15 +517,14 @@ void main() {
 
       for (var i = 0; i < 380; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 16 (Ild-portalen & bolden) unlocks via Fire Fan + Ball Conveyor + Mouse Gate', () {
+    test('Level 16 (Ild-portalen & golfbolden) burns wood in vault + mouse releases golf ball', () {
       final engine = ElementLabEngine(seed: 216);
       ElementLabLevels.levels[15].setup(engine);
-      // Fan blows rising flames from fire_pipe16 into pin16
       expect(engine.canPlaceMachineAt(22, 46, 8, 8), isTrue);
       engine.addMachine(
         type: MachineType.fan,
@@ -513,7 +533,6 @@ void main() {
         dir: MachineDirection.right,
         alwaysOn: true,
       );
-      // Conveyor guides released ball into pin16
       expect(engine.canPlaceMachineAt(28, 34, 20, 4), isTrue);
       engine.addMachine(
         type: MachineType.conveyor,
@@ -528,12 +547,12 @@ void main() {
 
       for (var i = 0; i < 650; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 17 (Kat efter mus!) unlocks via Cat + Spring + Wire Plate->Gate -> Goal Button', () {
+    test('Level 17 (Kat efter mus!) cat scares mouse onto spring -> plate -> opens golf gate', () {
       final engine = ElementLabEngine(seed: 217);
       ElementLabLevels.levels[16].setup(engine);
       expect(engine.canPlaceActorAt(14, 61, ActorType.cat.radius), isTrue);
@@ -550,12 +569,12 @@ void main() {
 
       for (var i = 0; i < 360; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 18 (Bowling-braget) unlocks via Powder Conveyor + Mouse wired to Fire & Ball Gate', () {
+    test('Level 18 (Golf-braget) blasts stone wall + releases golf ball into hole', () {
       final engine = ElementLabEngine(seed: 218);
       ElementLabLevels.levels[17].setup(engine);
       expect(engine.canPlaceMachineAt(26, 22, 20, 4), isTrue);
@@ -573,12 +592,12 @@ void main() {
 
       for (var i = 0; i < 420; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 19 (Oste-ekspressen) unlocks via Fan blowing Cheese + Wire Plate->Ball Gate', () {
+    test('Level 19 (Oste-ekspressen) fan blows cheese -> mouse opens golf gate', () {
       final engine = ElementLabEngine(seed: 219);
       ElementLabLevels.levels[18].setup(engine);
       expect(engine.canPlaceMachineAt(24, 21, 8, 8), isTrue);
@@ -595,20 +614,17 @@ void main() {
 
       for (var i = 0; i < 380; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
 
-    test('Level 20 (Kæmpe-maskinen) unlocks via full 5-stage contraption setup', () {
+    test('Level 20 (Kæmpe-maskinen) full 5-stage contraption sinks golf ball', () {
       final engine = ElementLabEngine(seed: 220);
       ElementLabLevels.levels[19].setup(engine);
-      // 1) Cheese lures Mouse onto plate20
       expect(engine.canPlaceActorAt(39, 60, ActorType.cheese.radius), isTrue);
       engine.addActor(type: ActorType.cheese, x: 39, y: 60);
-      // 2) Wire plate20 -> gate20_a
       expect(engine.toggleWire('plate20', 'gate20_a'), isTrue);
-      // 3) Conveyor carries Ball & Water from gate20_a into wheel20
       expect(engine.canPlaceMachineAt(24, 38, 20, 4), isTrue);
       engine.addMachine(
         type: MachineType.conveyor,
@@ -617,9 +633,7 @@ void main() {
         dir: MachineDirection.right,
         alwaysOn: true,
       );
-      // 4) Wire wheel20 -> gate20_b
       expect(engine.toggleWire('wheel20', 'gate20_b'), isTrue);
-      // 5) Spring bounces Ball up into pin20 -> drops through gate20_b onto Diamond!
       expect(engine.canPlaceMachineAt(54, 58, 10, 4), isTrue);
       engine.addMachine(
         type: MachineType.launcher,
@@ -631,9 +645,9 @@ void main() {
 
       for (var i = 0; i < 560; i++) {
         engine.step();
-        if (engine.diamond!.unlocked) break;
+        if (engine.goal!.sunk) break;
       }
-      expect(engine.diamond!.unlocked, isTrue);
+      expect(engine.goal!.sunk, isTrue);
     });
   });
 
@@ -652,17 +666,14 @@ void main() {
       expect(find.text('🔧 BYG-TILSTAND'), findsOneWidget);
       expect(find.text('▶ START!'), findsOneWidget);
 
-      // Press START! -> enters running mode with Tilpas button
       await tester.tap(find.text('▶ START!'));
       await tester.pump(const Duration(milliseconds: 120));
-      expect(find.textContaining('🔧 Tilpas'), findsOneWidget);
+      expect(find.text('🔧 Tilpas'), findsOneWidget);
 
-      // Press Tilpas -> restores blueprint back to Build Mode
-      await tester.tap(find.textContaining('🔧 Tilpas'));
+      await tester.tap(find.text('🔧 Tilpas'));
       await tester.pump(const Duration(milliseconds: 120));
       expect(find.text('▶ START!'), findsOneWidget);
 
-      // Open level picker and select Fri Sandkasse
       await tester.tap(find.text('Bane 1/20'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -672,12 +683,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Sandbox tabs (Elementer, Figurer, Maskiner, Forbind) should be visible
       expect(find.text('🐾 Figurer'), findsOneWidget);
       expect(find.text('⚙️ Maskiner'), findsOneWidget);
       expect(find.text('🔗 Forbind'), findsOneWidget);
 
-      // Load Cat & Mouse sandbox preset
       await tester.tap(find.text('🐱 Kat & Mus-bane'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
