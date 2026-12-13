@@ -104,7 +104,7 @@ class ElementLabEngine {
       life[i] = initialLife.clamp(0, 255);
     } else {
       life[i] = switch (element) {
-        SandElement.fire => 18 + _rng.nextInt(24),
+        SandElement.fire => 38 + _rng.nextInt(34),
         SandElement.steam => 110 + _rng.nextInt(90),
         SandElement.spark => 10 + _rng.nextInt(8),
         SandElement.acid => 4,
@@ -898,21 +898,23 @@ class ElementLabEngine {
   }
 
   void _stepOil(int x, int y, int i) {
-    // Check if oil is already burning steadily
+    // Check if oil is already burning slowly & steadily
     if (life[i] > 0) {
-      life[i] = life[i] - 1;
+      if ((tick & 1) == 0) {
+        life[i] = life[i] - 1;
+      }
       // Emit dancing flames above burning oil
-      if (y > 0 && _isEmptyOrPassable(x, y - 1) && _rng.nextDouble() < 0.28) {
-        setCell(x, y - 1, SandElement.fire, initialLife: 16 + _rng.nextInt(16));
+      if (y > 0 && _isEmptyOrPassable(x, y - 1) && _rng.nextDouble() < 0.16) {
+        setCell(x, y - 1, SandElement.fire, initialLife: 32 + _rng.nextInt(26));
       }
       // Spread burn slowly to immediate neighboring oil (creeping wave, not explosive!)
-      if (_rng.nextDouble() < 0.08) {
+      if (_rng.nextDouble() < 0.04) {
         final nx = x + _rng.nextInt(3) - 1;
         final ny = y + _rng.nextInt(3) - 1;
         if (inBounds(nx, ny)) {
           final ni = ny * width + nx;
           if (grid[ni] == SandElement.oil.index && life[ni] == 0) {
-            life[ni] = 48 + _rng.nextInt(34);
+            life[ni] = 110 + _rng.nextInt(70);
           }
         }
       }
@@ -924,8 +926,8 @@ class ElementLabEngine {
         _hasNeighbor(x, y, SandElement.lava) ||
         _hasNeighbor(x, y, SandElement.spark)) {
       // Catch fire slowly instead of exploding!
-      if (_rng.nextDouble() < 0.18) {
-        life[i] = 48 + _rng.nextInt(34);
+      if (_rng.nextDouble() < 0.09) {
+        life[i] = 110 + _rng.nextInt(70);
       }
     }
 
@@ -993,17 +995,30 @@ class ElementLabEngine {
           setCell(x, y, SandElement.stone);
           return;
         } else if (ne == SandElement.ice) {
-          setCell(nx, ny, SandElement.water);
+          final ni = ny * width + nx;
+          if (_rng.nextDouble() < 0.22) {
+            if (life[ni] >= 20) {
+              setCell(nx, ny, SandElement.water);
+            } else {
+              life[ni] = life[ni] + 2;
+            }
+          }
         } else if (ne == SandElement.sand) {
           setCell(nx, ny, SandElement.glass);
         } else if (ne == SandElement.wood) {
           final ni = ny * width + nx;
-          if (life[ni] == 0) life[ni] = 70 + _rng.nextInt(40);
+          if (life[ni] == 0 && _rng.nextDouble() < 0.25) {
+            life[ni] = 150 + _rng.nextInt(70);
+          }
         } else if (ne == SandElement.oil) {
           final ni = ny * width + nx;
-          if (life[ni] == 0) life[ni] = 45 + _rng.nextInt(30);
+          if (life[ni] == 0 && _rng.nextDouble() < 0.25) {
+            life[ni] = 110 + _rng.nextInt(70);
+          }
         } else if (ne == SandElement.plant) {
-          setCell(nx, ny, SandElement.fire);
+          if (_rng.nextDouble() < 0.25) {
+            setCell(nx, ny, SandElement.fire);
+          }
         } else if (ne == SandElement.gunpowder) {
           _explode(nx, ny, radius: 7);
           return;
@@ -1088,7 +1103,7 @@ class ElementLabEngine {
     }
     life[i] = life[i] - 1;
 
-    // Ignite or melt neighbors
+    // Ignite or gradually warm/melt neighbors
     for (var dy = -1; dy <= 1; dy++) {
       for (var dx = -1; dx <= 1; dx++) {
         if (dx == 0 && dy == 0) continue;
@@ -1097,17 +1112,22 @@ class ElementLabEngine {
         if (!inBounds(nx, ny)) continue;
         final ni = ny * width + nx;
         final ne = SandElement.values[grid[ni]];
-        if (ne == SandElement.wood && life[ni] == 0 && _rng.nextDouble() < 0.25) {
-          life[ni] = 75 + _rng.nextInt(55);
-        } else if (ne == SandElement.plant && _rng.nextDouble() < 0.45) {
-          setCell(nx, ny, SandElement.fire, initialLife: 20 + _rng.nextInt(15));
+        if (ne == SandElement.wood && life[ni] == 0 && _rng.nextDouble() < 0.09) {
+          life[ni] = 155 + _rng.nextInt(75);
+        } else if (ne == SandElement.plant && _rng.nextDouble() < 0.11) {
+          setCell(nx, ny, SandElement.fire, initialLife: 36 + _rng.nextInt(26));
         } else if (ne == SandElement.oil) {
-          if (life[ni] == 0 && _rng.nextDouble() < 0.2) {
-            life[ni] = 48 + _rng.nextInt(34);
+          if (life[ni] == 0 && _rng.nextDouble() < 0.09) {
+            life[ni] = 110 + _rng.nextInt(70);
           }
-        } else if (ne == SandElement.ice && _rng.nextDouble() < 0.4) {
-          setCell(nx, ny, SandElement.water);
-        } else if (ne == SandElement.water && _rng.nextDouble() < 0.45) {
+        } else if (ne == SandElement.ice && _rng.nextDouble() < 0.16) {
+          // Warm ice gradually to build anticipation before it melts into water!
+          if (life[ni] >= 22) {
+            setCell(nx, ny, SandElement.water);
+          } else {
+            life[ni] = life[ni] + 1;
+          }
+        } else if (ne == SandElement.water && _rng.nextDouble() < 0.3) {
           setCell(nx, ny, SandElement.steam);
           setCell(x, y, SandElement.steam);
           return;
@@ -1118,15 +1138,17 @@ class ElementLabEngine {
       }
     }
 
-    // Rise & flicker
-    final ny = y - 1;
-    final drift = _rng.nextInt(3) - 1;
-    if (ny >= 0 && _isEmptyOrPassable(x + drift, ny)) {
-      _swapCells(i, ny * width + (x + drift));
-    } else if (ny >= 0 && _isEmptyOrPassable(x, ny)) {
-      _swapCells(i, ny * width + x);
-    } else if (_isEmptyOrPassable(x + drift, y)) {
-      _swapCells(i, y * width + (x + drift));
+    // Lazier, lingering rise & flicker
+    if ((tick & 1) == 0 || _rng.nextDouble() < 0.45) {
+      final ny = y - 1;
+      final drift = _rng.nextInt(3) - 1;
+      if (ny >= 0 && _isEmptyOrPassable(x + drift, ny)) {
+        _swapCells(i, ny * width + (x + drift));
+      } else if (ny >= 0 && _isEmptyOrPassable(x, ny)) {
+        _swapCells(i, ny * width + x);
+      } else if (_isEmptyOrPassable(x + drift, y)) {
+        _swapCells(i, y * width + (x + drift));
+      }
     }
   }
 
@@ -1142,14 +1164,19 @@ class ElementLabEngine {
     }
     life[i] = life[i] - 1;
 
-    // Melt ice slightly & condense on ice
+    // Warm ice gently & condense on ice
     for (var dy = -1; dy <= 1; dy++) {
       for (var dx = -1; dx <= 1; dx++) {
         final nx = x + dx;
         final ny = y + dy;
         if (!inBounds(nx, ny)) continue;
-        if (getCell(nx, ny) == SandElement.ice && _rng.nextDouble() < 0.12) {
-          setCell(nx, ny, SandElement.water);
+        if (getCell(nx, ny) == SandElement.ice && _rng.nextDouble() < 0.08) {
+          final ni = ny * width + nx;
+          if (life[ni] >= 22) {
+            setCell(nx, ny, SandElement.water);
+          } else {
+            life[ni] = life[ni] + 1;
+          }
           setCell(x, y, SandElement.water);
           return;
         }
@@ -1180,20 +1207,23 @@ class ElementLabEngine {
 
   void _stepWood(int x, int y, int i) {
     if (life[i] == 0) return; // Not burning
-    life[i] = life[i] - 1;
+    // Burn slowly with glowing embers!
+    if ((tick & 1) == 0) {
+      life[i] = life[i] - 1;
+    }
 
     // Emit flame above burning wood
-    if (y > 0 && _isEmptyOrPassable(x, y - 1) && _rng.nextDouble() < 0.25) {
-      setCell(x, y - 1, SandElement.fire, initialLife: 14 + _rng.nextInt(16));
+    if (y > 0 && _isEmptyOrPassable(x, y - 1) && _rng.nextDouble() < 0.14) {
+      setCell(x, y - 1, SandElement.fire, initialLife: 28 + _rng.nextInt(26));
     }
-    // Spread burn to neighboring wood
-    if (_rng.nextDouble() < 0.14) {
+    // Spread burn slowly to neighboring wood
+    if (_rng.nextDouble() < 0.055) {
       final nx = x + _rng.nextInt(3) - 1;
       final ny = y + _rng.nextInt(3) - 1;
       if (inBounds(nx, ny)) {
         final ni = ny * width + nx;
         if (grid[ni] == SandElement.wood.index && life[ni] == 0) {
-          life[ni] = 75 + _rng.nextInt(55);
+          life[ni] = 155 + _rng.nextInt(75);
         }
       }
     }
@@ -1210,11 +1240,19 @@ class ElementLabEngine {
   }
 
   void _stepIce(int x, int y, int i) {
+    // Gradually warm up when touching fire or lava; melt once thaw reaches threshold!
     if (_hasNeighbor(x, y, SandElement.fire) ||
         _hasNeighbor(x, y, SandElement.lava)) {
-      if (_rng.nextDouble() < 0.35) {
-        setCell(x, y, SandElement.water);
+      if (_rng.nextDouble() < 0.14) {
+        if (life[i] >= 22) {
+          setCell(x, y, SandElement.water);
+        } else {
+          life[i] = life[i] + 1;
+        }
       }
+    } else if (life[i] > 0 && tick % 24 == 0) {
+      // Slowly refreeze if heat is removed before fully melting
+      life[i] = life[i] - 1;
     }
   }
 
@@ -2456,11 +2494,13 @@ class ElementLabEngine {
           g = (150 + speck).clamp(0, 255);
           b = (168 + speck).clamp(0, 255);
         case SandElement.ice:
+          // Thawing ice visibly brightens & shimmers toward watery cyan-white as it warms!
+          final thaw = (l * 4).clamp(0, 88);
           final glint = (v & 31);
-          r = (155 + glint).clamp(0, 255);
-          g = (232 + glint ~/ 2).clamp(0, 255);
+          r = (145 + glint + (thaw ~/ 2)).clamp(0, 255);
+          g = (224 + glint ~/ 2 + (thaw ~/ 3)).clamp(0, 255);
           b = 255;
-          a = 230;
+          a = (238 - (thaw ~/ 2)).clamp(150, 245);
         case SandElement.oil:
           if (l > 0) {
             // Burning oil glows warm fiery amber-orange!

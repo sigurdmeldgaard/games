@@ -696,7 +696,9 @@ class ElementLabLevels {
           alwaysOn: false,
         );
         e.fillRect(66, 36, 38, 3, SandElement.bedrock);
-        e.fillRect(85, 20, 3, 16, SandElement.ice);
+        // Drain melted ice water so it doesn't pool and extinguish the fire tunnel
+        e.fillRect(83, 36, 7, 3, SandElement.drain);
+        e.fillRect(85, 20, 2, 16, SandElement.ice);
         e.addMachine(
           id: 'heat_c',
           type: MachineType.heatSensor,

@@ -125,6 +125,38 @@ void main() {
       expect(earlyPlants, lessThan(36));
     });
 
+    test('Ice melts gradually with anticipation and fire burns wood slowly', () {
+      final engine = ElementLabEngine(seed: 12);
+      engine.addBorderWalls();
+      engine.fillRect(40, 40, 8, 4, SandElement.ice);
+      engine.fillRect(40, 44, 8, 4, SandElement.fire);
+
+      // After 20 ticks of fire, ice should still mostly be thawing (not evaporated immediately!)
+      for (var i = 0; i < 20; i++) {
+        engine.step();
+      }
+      var iceAt20 = 0;
+      for (var y = 40; y < 44; y++) {
+        for (var x = 40; x < 48; x++) {
+          if (engine.getCell(x, y) == SandElement.ice) iceAt20++;
+        }
+      }
+      expect(iceAt20, greaterThan(20));
+
+      // With sustained fire, ice eventually melts into water
+      for (var i = 0; i < 160; i++) {
+        if (i % 6 == 0) {
+          engine.fillRect(40, 44, 8, 2, SandElement.fire);
+        }
+        engine.step();
+      }
+      var waterCount = 0;
+      for (var i = 0; i < ElementLabEngine.cellCount; i++) {
+        if (engine.grid[i] == SandElement.water.index) waterCount++;
+      }
+      expect(waterCount, greaterThan(0));
+    });
+
     test('NoBuildZone blocks painting/machines/actors and Snapshot restores blueprint', () {
       final engine = ElementLabEngine(seed: 9);
       engine.addBorderWalls();
@@ -410,7 +442,7 @@ void main() {
       expect(engine.toggleWire('wheel_b', 'fire_pipe'), isTrue);
       expect(engine.toggleWire('heat_c', 'gate_golf'), isTrue);
 
-      for (var i = 0; i < 650; i++) {
+      for (var i = 0; i < 950; i++) {
         engine.step();
         if (engine.goal!.sunk) break;
       }
@@ -545,7 +577,7 @@ void main() {
       engine.addActor(type: ActorType.cheese, x: 46, y: 61);
       expect(engine.toggleWire('plate16', 'gate16'), isTrue);
 
-      for (var i = 0; i < 650; i++) {
+      for (var i = 0; i < 950; i++) {
         engine.step();
         if (engine.goal!.sunk) break;
       }
