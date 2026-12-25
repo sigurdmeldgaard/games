@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spillekassen-cache-v11';
+const CACHE_NAME = 'spillekassen-cache-v12';
 
 const CORE_ASSETS = [
   './',
@@ -12,13 +12,25 @@ const CORE_ASSETS = [
   './icons/Icon-maskable-512.png',
 ];
 
+async function isNonEmptyOk(resp) {
+  if (!resp || !resp.ok) return false;
+  const len = resp.headers.get('content-length');
+  if (len === '0') return false;
+  try {
+    const buf = await resp.clone().arrayBuffer();
+    return buf.byteLength > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     const urls = new Set(CORE_ASSETS);
     try {
       const resp = await fetch('./precache_manifest.json', { cache: 'no-cache' });
-      if (resp.ok) {
+      if (await isNonEmptyOk(resp)) {
         const manifest = await resp.json();
         const list = Array.isArray(manifest)
           ? manifest
@@ -29,7 +41,12 @@ self.addEventListener('install', (event) => {
           const clean = rawUrl.replace(/^\/+/, '');
           // Skip unused CanvasKit variants & license dump during install;
           // the active runtime binary is cached automatically on first fetch.
-          if (clean.startsWith('canvaskit/') || clean.startsWith('assets/NOTICES') || clean === 'sw.js') {
+          if (
+            clean.startsWith('canvaskit/') ||
+            clean.startsWith('assets/NOTICES') ||
+            clean === 'sw.js' ||
+            clean === 'flutter_service_worker.js'
+          ) {
             continue;
           }
           urls.add('./' + clean);
@@ -39,9 +56,15 @@ self.addEventListener('install', (event) => {
       // Optional precache_manifest.json may not exist in dev mode.
     }
     await Promise.all(
-      Array.from(urls).map((url) =>
-        cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
-      )
+      Array.from(urls).map(async (url) => {
+        try {
+          const req = new Request(url, { cache: 'reload' });
+          const resp = await fetch(req);
+          if (await isNonEmptyOk(resp)) {
+            await cache.put(req, resp);
+          }
+        } catch (_) {}
+      })
     );
     await self.skipWaiting();
   })());
@@ -76,14 +99,13 @@ self.addEventListener('fetch', (event) => {
       const cache = await caches.open(CACHE_NAME);
       try {
         const fresh = await fetch(req);
-        if (fresh && fresh.ok) {
+        if (await isNonEmptyOk(fresh)) {
           cache.put(req, fresh.clone());
+          return fresh;
         }
-        return fresh;
-      } catch (_) {
-        const cached = await cache.match(req);
-        return cached || (await cache.match('./index.html'));
-      }
+      } catch (_) {}
+      const cached = await cache.match(req);
+      return cached || (await cache.match('./index.html')) || Response.error();
     })());
     return;
   }
@@ -94,8 +116,9 @@ self.addEventListener('fetch', (event) => {
     if (cached) return cached;
     try {
       const fresh = await fetch(req);
-      if (fresh && fresh.ok) {
+      if (await isNonEmptyOk(fresh)) {
         cache.put(req, fresh.clone());
+        return fresh;
       }
       return fresh;
     } catch (_) {
