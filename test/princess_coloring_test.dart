@@ -343,6 +343,35 @@ void main() {
       expect(CustomPhotoStore.loadAll(), isEmpty);
     });
 
+    test('multi-loop evenOdd photo region punches out inner hole for hit-testing', () {
+      final ring = const PhotoPolygonRegion(
+        id: 'ring',
+        loops: [
+          [0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9],
+          [0.3, 0.3, 0.7, 0.3, 0.7, 0.7, 0.3, 0.7],
+        ],
+        pixelArea: 1000,
+      );
+      final spec = CustomPhotoTemplateSpec(
+        id: 'foto_hole_test',
+        title: 'Ring',
+        emoji: '👑',
+        regions: [ring],
+        details: const [],
+        props: const [],
+        frame: PrincessFrameStyle.none,
+        createdAtMs: 1,
+      );
+      final tpl = spec.toColoringPageTemplate();
+      final ringRegion = tpl.regions.firstWhere((r) => r.id == 'ring');
+      final path = ringRegion.pathBuilder(const Size(400, 400));
+
+      // Center of the hole must NOT be inside the ring path!
+      expect(path.contains(const Offset(200, 200)), isFalse);
+      // Point on the ring band itself MUST be inside the ring path!
+      expect(path.contains(const Offset(80, 200)), isTrue);
+    });
+
     testWidgets(
       'PhotoColoringStudioPage traces photo, switches princess themes/props, and saves spec',
       (tester) async {

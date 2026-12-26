@@ -124,6 +124,51 @@ void main() {
     expect(detailed.regions.length, lessThanOrEqualTo(54));
   });
 
+  test('preserves inner holes on enclosing ring regions so centers are never erased', () {
+    const size = 128;
+    final rgba = Uint8List(size * size * 4);
+    for (var y = 0; y < size; y++) {
+      final ny = y / size;
+      for (var x = 0; x < size; x++) {
+        final nx = x / size;
+        final d = _hypot(nx - 0.5, ny - 0.5);
+        // Bright outer background, dark mid ring, bright inner circle.
+        int r, g, b;
+        if (d < 0.18) {
+          r = 245; g = 210; b = 180; // Center circle (face)
+        } else if (d < 0.34) {
+          r = 45; g = 35; b = 60; // Enclosing ring (hair/frame)
+        } else {
+          r = 225; g = 238; b = 250; // Outer background
+        }
+        final idx = (y * size + x) * 4;
+        rgba[idx] = r;
+        rgba[idx + 1] = g;
+        rgba[idx + 2] = b;
+        rgba[idx + 3] = 255;
+      }
+    }
+
+    final result = engine.processRgba(rgba, size, size, detail: 0.45);
+    // At least one enclosing region (background or mid ring) must carry >= 2 loops
+    // (outer contour + inner hole contour).
+    final hasHoleLoop = result.regions.any((r) => r.loops.length >= 2);
+    expect(hasHoleLoop, isTrue, reason: 'Enclosing ring must preserve inner hole loop');
+
+    // Center circle must exist as its own region with a tight bbox inside [0.25..0.75].
+    final hasCenterRegion = result.regions.any((r) {
+      var minX = 1.0, maxX = 0.0, minY = 1.0, maxY = 0.0;
+      for (var i = 0; i < r.points.length; i += 2) {
+        minX = math.min(minX, r.points[i]);
+        maxX = math.max(maxX, r.points[i]);
+        minY = math.min(minY, r.points[i + 1]);
+        maxY = math.max(maxY, r.points[i + 1]);
+      }
+      return minX > 0.22 && maxX < 0.78 && minY > 0.22 && maxY < 0.78;
+    });
+    expect(hasCenterRegion, isTrue, reason: 'Center region must be preserved');
+  });
+
   test('handles solid-color image gracefully without crashing', () {
     const size = 64;
     final rgba = Uint8List(size * size * 4);

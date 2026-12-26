@@ -108,19 +108,24 @@ PhotoTraceResult tracePhotoFallback(
   var regNum = 0;
   for (final id in order) {
     if (areas[id] < minArea || regions.length >= maxRegions) break;
-    final loop = _traceLoop(compGrid, width, height, id);
-    if (loop.length < 3) continue;
-    final pts = <double>[];
-    final step = math.max(1, loop.length ~/ 48);
-    for (var i = 0; i < loop.length; i += step) {
-      pts.add((loop[i].$1 / width * 10000).round() / 10000.0);
-      pts.add((loop[i].$2 / height * 10000).round() / 10000.0);
+    final rawLoops = _traceAllLoops(compGrid, width, height, id);
+    if (rawLoops.isEmpty) continue;
+    final encoded = <List<double>>[];
+    for (final loop in rawLoops) {
+      if (loop.length < 3) continue;
+      final pts = <double>[];
+      final step = math.max(1, loop.length ~/ 48);
+      for (var i = 0; i < loop.length; i += step) {
+        pts.add((loop[i].$1 / width * 10000).round() / 10000.0);
+        pts.add((loop[i].$2 / height * 10000).round() / 10000.0);
+      }
+      if (pts.length >= 6) encoded.add(pts);
     }
-    if (pts.length >= 6) {
+    if (encoded.isNotEmpty) {
       regions.add(
         PhotoPolygonRegion(
           id: 'photo_r_${regNum++}',
-          points: pts,
+          loops: encoded,
           pixelArea: areas[id],
         ),
       );
@@ -165,7 +170,7 @@ Float32List _boxBlur(Float32List src, int w, int h, int radius) {
   return out;
 }
 
-List<(double, double)> _traceLoop(Int32List grid, int w, int h, int id) {
+List<List<(double, double)>> _traceAllLoops(Int32List grid, int w, int h, int id) {
   final stride = w + 1;
   final outgoing = HashMap<int, List<int>>();
   void addEdge(int x0, int y0, int x1, int y1) {
@@ -183,7 +188,7 @@ List<(double, double)> _traceLoop(Int32List grid, int w, int h, int id) {
     }
   }
 
-  var best = const <(double, double)>[];
+  final loops = <List<(double, double)>>[];
   while (outgoing.isNotEmpty) {
     final start = outgoing.keys.first;
     final list = outgoing[start]!;
@@ -201,7 +206,8 @@ List<(double, double)> _traceLoop(Int32List grid, int w, int h, int id) {
       if (nexts.isEmpty) outgoing.remove(cur);
       cur = nxt;
     }
-    if (pts.length > best.length) best = pts;
+    if (pts.length >= 4) loops.add(pts);
   }
-  return best;
+  loops.sort((a, b) => b.length.compareTo(a.length));
+  return loops;
 }

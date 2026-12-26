@@ -565,34 +565,6 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                         ),
                       ),
                     ),
-                  if (_trace != null && !_processing)
-                    Positioned(
-                      right: 10,
-                      top: 10,
-                      child: IgnorePointer(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.90),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.black12),
-                          ),
-                          child: Text(
-                            _trace!.engine == 'ndarray-wasm'
-                                ? '⚡ ndarray • ${_trace!.regions.length} felter'
-                                : '${_trace!.regions.length} felter',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.ink.withValues(alpha: 0.78),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                   if (_processing)
                     Container(
                       color: Colors.white.withValues(alpha: 0.78),
@@ -636,7 +608,29 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // 1. Princessification theme presets
-                const _SectionLabel('Prinsesse-stil'),
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const _SectionLabel('Prinsesse-stil'),
+                      if (_trace != null)
+                        Text(
+                          _trace!.engine == 'ndarray-wasm'
+                              ? '⚡ ndarray • ${_trace!.regions.length} felter'
+                              : '${_trace!.regions.length} felter',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ink.withValues(alpha: 0.62),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,

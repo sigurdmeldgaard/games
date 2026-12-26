@@ -115,34 +115,62 @@ class PrincessProp {
   }
 }
 
-/// One closed polygon region traced from a photo in normalized `[0..1]` space.
+/// One closed polygon region (with optional inner holes) traced from a photo
+/// in normalized `[0..1]` space. Rendered with `PathFillType.evenOdd` so an
+/// enclosing region never paints over or hides regions inside it.
 class PhotoPolygonRegion {
   const PhotoPolygonRegion({
     required this.id,
-    required this.points,
+    this.points = const [],
+    this.loops = const [],
     this.pixelArea = 0,
   });
 
   final String id;
 
-  /// Flat `[x0, y0, x1, y1, ...]` normalized coordinates.
+  /// Legacy single-loop `[x0, y0, ...]` (kept for backward compatibility).
   final List<double> points;
+
+  /// Multi-loop `[outerLoop, hole1, hole2, ...]`, each `[x0, y0, ...]`.
+  final List<List<double>> loops;
   final int pixelArea;
+
+  List<List<double>> get effectiveLoops =>
+      loops.isNotEmpty ? loops : (points.length >= 6 ? [points] : const []);
 
   Map<String, Object> toJson() => {
         'id': id,
-        'pts': points,
+        'loops': effectiveLoops,
         'area': pixelArea,
       };
 
   static PhotoPolygonRegion? fromJson(Object? raw) {
     if (raw is! Map<String, dynamic>) return null;
     final id = raw['id'];
+    if (id is! String) return null;
+
+    final rawLoops = raw['loops'];
+    if (rawLoops is List && rawLoops.isNotEmpty) {
+      final parsedLoops = <List<double>>[];
+      for (final item in rawLoops) {
+        if (item is List && item.length >= 6) {
+          parsedLoops.add([for (final v in item) (v as num).toDouble()]);
+        }
+      }
+      if (parsedLoops.isEmpty) return null;
+      return PhotoPolygonRegion(
+        id: id,
+        loops: parsedLoops,
+        pixelArea: (raw['area'] as num?)?.toInt() ?? 0,
+      );
+    }
+
     final pts = raw['pts'];
-    if (id is! String || pts is! List || pts.length < 6) return null;
+    if (pts is! List || pts.length < 6) return null;
+    final parsed = [for (final v in pts) (v as num).toDouble()];
     return PhotoPolygonRegion(
       id: id,
-      points: [for (final v in pts) (v as num).toDouble()],
+      loops: [parsed],
       pixelArea: (raw['area'] as num?)?.toInt() ?? 0,
     );
   }
@@ -284,14 +312,15 @@ class CustomPhotoTemplateSpec {
     ];
     final outDetails = <ColoringDetailLine>[];
 
-    // 1. Traced simplified photo regions (sorted largest-to-smallest).
+    // 1. Traced simplified photo regions (sorted largest-to-smallest, with
+    //    evenOdd holes preserved so enclosing regions never erase inner ones!).
     for (final poly in regions) {
-      final pts = poly.points;
-      if (pts.length < 6) continue;
+      final loops = poly.effectiveLoops;
+      if (loops.isEmpty) continue;
       outRegions.add(
         ColoringRegion(
           id: poly.id,
-          pathBuilder: _smoothClosedPolygonBuilder(pts),
+          pathBuilder: _smoothMultiLoopPolygonBuilder(loops),
           strokeWidth: 2.25,
         ),
       );
@@ -452,26 +481,28 @@ class CustomPhotoStore {
 
 double _r4(double v) => (v * 10000).round() / 10000.0;
 
-Path Function(Size) _smoothClosedPolygonBuilder(List<double> flat) {
+Path Function(Size) _smoothMultiLoopPolygonBuilder(List<List<double>> loops) {
   return (Size s) {
-    final path = Path();
-    final count = flat.length ~/ 2;
-    if (count < 3) return path;
+    final path = Path()..fillType = PathFillType.evenOdd;
+    for (final flat in loops) {
+      final count = flat.length ~/ 2;
+      if (count < 3) continue;
 
-    double x(int i) => flat[(i % count) * 2] * s.width;
-    double y(int i) => flat[(i % count) * 2 + 1] * s.height;
+      double x(int i) => flat[(i % count) * 2] * s.width;
+      double y(int i) => flat[(i % count) * 2 + 1] * s.height;
 
-    final startMidX = (x(count - 1) + x(0)) * 0.5;
-    final startMidY = (y(count - 1) + y(0)) * 0.5;
-    path.moveTo(startMidX, startMidY);
-    for (var i = 0; i < count; i++) {
-      final cx = x(i);
-      final cy = y(i);
-      final nx = x(i + 1);
-      final ny = y(i + 1);
-      path.quadraticBezierTo(cx, cy, (cx + nx) * 0.5, (cy + ny) * 0.5);
+      final startMidX = (x(count - 1) + x(0)) * 0.5;
+      final startMidY = (y(count - 1) + y(0)) * 0.5;
+      path.moveTo(startMidX, startMidY);
+      for (var i = 0; i < count; i++) {
+        final cx = x(i);
+        final cy = y(i);
+        final nx = x(i + 1);
+        final ny = y(i + 1);
+        path.quadraticBezierTo(cx, cy, (cx + nx) * 0.5, (cy + ny) * 0.5);
+      }
+      path.close();
     }
-    path.close();
     return path;
   };
 }

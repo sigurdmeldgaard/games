@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spillekassen-cache-v13';
+const CACHE_NAME = 'spillekassen-cache-v14';
 
 const CORE_ASSETS = [
   './',
