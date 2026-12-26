@@ -1,4 +1,14 @@
-const CACHE_NAME = 'spillekassen-cache-v17';
+const CACHE_NAME = 'spillekassen-cache-v18';
+// Persistent cache for large immutable ML/Wasm assets (MediaPipe models &
+// native_math.wasm) so app updates auto-reload without re-downloading ~40 MB.
+const ML_CACHE_NAME = 'spillekassen-ml-v1';
+
+function isImmutableMlAsset(pathname) {
+  return (
+    pathname.includes('/photo_worker/mediapipe/') ||
+    pathname.endsWith('/photo_worker/native_math.wasm')
+  );
+}
 
 const CORE_ASSETS = [
   './',
@@ -72,11 +82,19 @@ self.addEventListener('install', (event) => {
   })());
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(
-      keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+      keys
+        .filter((k) => k !== CACHE_NAME && k !== ML_CACHE_NAME)
+        .map((k) => caches.delete(k))
     );
     await self.clients.claim();
   })());
@@ -88,6 +106,9 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Never intercept or cache the service worker script itself.
+  if (url.pathname.endsWith('/sw.js')) return;
 
   const isNavigation =
     req.mode === 'navigate' ||
@@ -112,8 +133,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const targetCacheName = isImmutableMlAsset(url.pathname)
+    ? ML_CACHE_NAME
+    : CACHE_NAME;
+
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME);
+    const cache = await caches.open(targetCacheName);
     const cached = await cache.match(req);
     if (cached) return cached;
     try {

@@ -45,7 +45,10 @@ jobs:
         run: dart run tool/build_photo_worker.dart
 
       - name: Build offline Wasm PWA for GitHub Pages
-        run: flutter build web --release --wasm --web-content-hash --no-web-resources-cdn --base-href "/games/"
+        run: |
+          flutter build web --release --wasm --web-content-hash --no-web-resources-cdn --base-href "/games/"
+          SHORT_SHA="${GITHUB_SHA:0:10}"
+          sed -i "s/spillekassen-cache-v[0-9a-zA-Z_-]*/spillekassen-cache-${SHORT_SHA}/" build/web/sw.js
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
