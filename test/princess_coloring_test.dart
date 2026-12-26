@@ -430,5 +430,201 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    StorybookFaceData sampleFace() => const StorybookFaceData(
+          lBrow: [0.43, 0.23, 0.45, 0.22, 0.47, 0.23],
+          rBrow: [0.53, 0.23, 0.55, 0.22, 0.57, 0.23],
+          lEye: [0.43, 0.26, 0.45, 0.25, 0.47, 0.26, 0.45, 0.27],
+          rEye: [0.53, 0.26, 0.55, 0.25, 0.57, 0.26, 0.55, 0.27],
+          lIris: (0.45, 0.26),
+          rIris: (0.55, 0.26),
+          noseTip: (0.50, 0.30),
+          noseL: (0.48, 0.30),
+          noseR: (0.52, 0.30),
+          lCheek: (0.43, 0.31),
+          rCheek: (0.57, 0.31),
+          outerLips: [0.47, 0.34, 0.50, 0.33, 0.53, 0.34, 0.50, 0.36],
+          innerLips: [0.48, 0.345, 0.50, 0.345, 0.52, 0.345],
+          foreheadTop: (0.50, 0.19),
+          templeL: (0.40, 0.26),
+          templeR: (0.60, 0.26),
+          eyeOuterL: (0.43, 0.26),
+          eyeOuterR: (0.57, 0.26),
+        );
+
+    PoseAnchors samplePose() => const PoseAnchors(
+          lShoulder: (0.37, 0.42, 0.95),
+          rShoulder: (0.63, 0.42, 0.95),
+          lWrist: (0.34, 0.65, 0.90),
+          rWrist: (0.68, 0.62, 0.90),
+        );
+
+    test(
+      'StorybookFaceData, PoseAnchors, auto-props, and all fairy-tale background scenes hydrate cleanly',
+      () {
+        final face = StorybookFaceData.fromJson(sampleFace().toJson())!;
+        final pose = PoseAnchors.fromJson(samplePose().toJson())!;
+
+        final crown = CustomPhotoTemplateSpec.autoPropsForTheme(
+          PrincessTheme.princess,
+          face: face,
+          pose: pose,
+          hasSemanticPerson: true,
+        ).single;
+        expect(crown.kind, PrincessPropKind.crown);
+        expect(crown.cy, lessThan(face.foreheadTop!.$2));
+        expect(crown.behindPerson, isFalse);
+
+        final fairyProps = CustomPhotoTemplateSpec.autoPropsForTheme(
+          PrincessTheme.fairy,
+          face: face,
+          pose: pose,
+          hasSemanticPerson: true,
+        );
+        final wings = fairyProps.firstWhere((p) => p.kind == PrincessPropKind.fairyWings);
+        expect(wings.behindPerson, isTrue);
+        expect(wings.cx, closeTo(0.50, 0.05));
+        expect(fairyProps.any((p) => p.kind == PrincessPropKind.magicWand), isTrue);
+
+        for (final bg in PrincessBackgroundScene.values) {
+          final spec = CustomPhotoTemplateSpec(
+            id: 'foto_sem_${bg.name}',
+            title: 'Prinsesse ${bg.label}',
+            emoji: '👑',
+            regions: const [
+              PhotoPolygonRegion(
+                id: 'person_hair',
+                kind: 'hair',
+                loops: [
+                  [0.36, 0.16, 0.64, 0.16, 0.66, 0.42, 0.34, 0.42],
+                ],
+                pixelArea: 2200,
+              ),
+              PhotoPolygonRegion(
+                id: 'person_outfit_0',
+                kind: 'outfit',
+                loops: [
+                  [0.32, 0.40, 0.68, 0.40, 0.72, 0.95, 0.28, 0.95],
+                ],
+                pixelArea: 5200,
+              ),
+              PhotoPolygonRegion(
+                id: 'person_face',
+                kind: 'face',
+                loops: [
+                  [0.41, 0.20, 0.59, 0.20, 0.58, 0.38, 0.42, 0.38],
+                ],
+                pixelArea: 1800,
+              ),
+            ],
+            details: const [
+              PhotoDetailStroke(points: [0.42, 0.55, 0.58, 0.55]),
+            ],
+            props: fairyProps,
+            frame: PrincessFrameStyle.none,
+            backgroundScene: bg,
+            faceData: face,
+            createdAtMs: 999,
+            engine: 'ndarray-semantic-wasm',
+          );
+
+          final restored = CustomPhotoTemplateSpec.fromJson(spec.toJson())!;
+          expect(restored.isSemanticPerson, isTrue);
+          expect(restored.backgroundScene, bg);
+          expect(restored.faceData, isNotNull);
+
+          final tpl = restored.toColoringPageTemplate();
+          final ids = [for (final r in tpl.regions) r.id];
+          expect(ids.first, 'bg_sky');
+          expect(ids, contains('person_hair'));
+          expect(ids, contains('person_face'));
+          expect(ids, contains('person_lips'));
+
+          // Wings marked behindPerson must render BEFORE person_hair!
+          final wingsIdx = ids.indexWhere((id) => id.startsWith('prop_wings_1_'));
+          final hairIdx = ids.indexOf('person_hair');
+          expect(wingsIdx, greaterThan(0));
+          expect(wingsIdx, lessThan(hairIdx));
+
+          // Every region & detail path must have valid positive geometry.
+          for (final r in tpl.regions) {
+            final b = r.pathBuilder(const Size(400, 400)).getBounds();
+            expect(b.width > 0 && b.height > 0, isTrue, reason: 'Bad region ${r.id} in $bg');
+          }
+          for (final d in tpl.details) {
+            expect(d.pathBuilder(const Size(400, 400)).getBounds().longestSide, greaterThan(0));
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'PhotoColoringStudioPage shows fairy-tale backgrounds for semantic person photos without technical jargon',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(900, 840));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final base = syntheticPhoto();
+        final mask = Uint8List(base.width * base.height);
+        for (var y = 8; y < 56; y++) {
+          for (var x = 16; x < 48; x++) {
+            mask[y * base.width + x] = y < 22 ? 3 : 4;
+          }
+        }
+        final semanticPhoto = CapturedPhoto(
+          rgba: base.rgba,
+          width: base.width,
+          height: base.height,
+          suggestedTitle: 'Prinsesse-Mig',
+          semanticMask: mask,
+          faceData: sampleFace(),
+          poseAnchors: samplePose(),
+        );
+
+        CustomPhotoTemplateSpec? saved;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  saved = await Navigator.of(context)
+                      .push<CustomPhotoTemplateSpec>(
+                    MaterialPageRoute(
+                      builder: (_) => PhotoColoringStudioPage(
+                        initialPhoto: semanticPhoto,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        // Must never expose technical library names to kids!
+        expect(find.textContaining('ndarray'), findsNothing);
+        expect(find.textContaining('MediaPipe'), findsNothing);
+
+        // Background selector appears for semantic person photos!
+        expect(find.text('Eventyr-baggrund'), findsOneWidget);
+        final rainbowChip = find.byKey(const ValueKey('bg_rainbow'));
+        await tester.ensureVisible(rainbowChip);
+        await tester.pumpAndSettle();
+        await tester.tap(rainbowChip);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('save_photo_template_btn')));
+        await tester.pumpAndSettle();
+
+        expect(saved, isNotNull);
+        expect(saved!.backgroundScene, PrincessBackgroundScene.rainbow);
+        expect(saved!.faceData, isNotNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

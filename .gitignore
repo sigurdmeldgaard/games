@@ -34,13 +34,14 @@ migrate_working_dir/
 /build/
 /coverage/
 
-# Generated ndarray Wasm Web Worker artifacts (built via tool/build_photo_worker.dart)
+# Generated ndarray + MediaPipe Wasm Web Worker artifacts (built via tool/build_photo_worker.dart)
 web/photo_worker/native_math.wasm
 web/photo_worker/photo_worker.wasm
 web/photo_worker/photo_worker.wasm.map
 web/photo_worker/photo_worker.mjs
 web/photo_worker/photo_worker.support.js
 web/photo_worker/ndarray_wasm_loader.mjs
+web/photo_worker/mediapipe/
 
 # Symbolication related
 app.*.symbols

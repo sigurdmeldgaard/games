@@ -8,7 +8,7 @@ Future<bool> warmupWorker() async => false;
 
 Future<CapturedPhoto?> pickAndDecodePhoto({
   required bool preferCamera,
-  int targetSize = 192,
+  int targetSize = 360,
 }) async =>
     null;
 

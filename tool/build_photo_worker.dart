@@ -1,13 +1,17 @@
-// Builds the `package:ndarray` dart2wasm Web Worker for Prinsesse-malebog.
+// Builds the `package:ndarray` dart2wasm Web Worker and fetches pinned,
+// SHA-256-verified self-hosted MediaPipe Vision Wasm + models for
+// Prinsesse-malebog (100% offline-capable PWA, zero runtime CDN calls).
 //
 // Usage:
 //   dart run tool/build_photo_worker.dart
 //
 // Produces (under web/photo_worker/, gitignored):
-//   - native_math.wasm          (prebuilt from google/scientific_dart artifacts-v0.4.0)
-//   - ndarray_wasm_loader.mjs   (copied from resolved package:ndarray)
-//   - photo_worker.wasm         (compiled with dart compile wasm --enable-experimental-ffi)
-//   - photo_worker.mjs          (dart2wasm JS support module)
+//   - native_math.wasm
+//   - ndarray_wasm_loader.mjs
+//   - photo_worker.wasm / photo_worker.mjs
+//   - mediapipe/vision_bundle.mjs
+//   - mediapipe/wasm/vision_wasm_internal.{js,wasm}
+//   - mediapipe/models/{selfie_multiclass_256x256.tflite,face_landmarker.task,pose_landmarker_lite.task}
 
 import 'dart:convert';
 import 'dart:io';
@@ -18,6 +22,36 @@ const _nativeMathUrl =
     '$_artifactTag/native_math-wasm32-wasi.wasm';
 const _nativeMathSha256 =
     'f33f3e1c0ec953a628ef2d08be78f51e45dc72f3beee6b3a94ae20986d3b9b1b';
+
+const _mpTasksVersion = '1.5.0';
+const _mpTasksUrl =
+    'https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-$_mpTasksVersion.tgz';
+const _mpTasksSha256 =
+    'a7c5ae711487d0d68b30d8d725d8fd468f89b3573a80d37d22879cab57db1350';
+
+const _mpModels = <({String name, String url, String sha256})>[
+  (
+    name: 'selfie_multiclass_256x256.tflite',
+    url:
+        'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite',
+    sha256:
+        'c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0',
+  ),
+  (
+    name: 'face_landmarker.task',
+    url:
+        'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task',
+    sha256:
+        '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
+  ),
+  (
+    name: 'pose_landmarker_lite.task',
+    url:
+        'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task',
+    sha256:
+        '59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a',
+  ),
+];
 
 Future<void> main(List<String> args) async {
   final root = Directory.current;
@@ -58,10 +92,18 @@ Future<void> main(List<String> args) async {
 
   // 4. Download & SHA-256 verify prebuilt native_math-wasm32-wasi.wasm (cached).
   final cachedNativeWasm = File('${cacheDir.path}/native_math-$_artifactTag.wasm');
-  await _ensureNativeMathWasm(cachedNativeWasm);
+  await _ensureVerifiedFile(
+    cachedNativeWasm,
+    url: _nativeMathUrl,
+    expectedSha256: _nativeMathSha256,
+    label: 'native_math.wasm ($_artifactTag)',
+  );
   cachedNativeWasm.copySync('${outDir.path}/native_math.wasm');
 
-  // 5. Compile worker_main.dart -> web/photo_worker/photo_worker.wasm (+ .mjs).
+  // 5. Download & verify self-hosted MediaPipe Vision Wasm + 3 models (cached).
+  await _ensureMediaPipeAssets(cacheDir, outDir);
+
+  // 6. Compile worker_main.dart -> web/photo_worker/photo_worker.wasm (+ .mjs).
   final workerEntry = '${workerPkgDir.path}/web/worker_main.dart';
   final wasmOut = '${outDir.path}/photo_worker.wasm';
   stdout.writeln('[photo_worker] Compiling $workerEntry -> $wasmOut...');
@@ -86,32 +128,87 @@ Future<void> main(List<String> args) async {
           .toStringAsFixed(2);
   stdout.writeln(
     '[photo_worker] Ready: photo_worker.wasm ($wasmSizeKb KB) + '
-    'native_math.wasm ($nativeSizeMb MB)',
+    'native_math.wasm ($nativeSizeMb MB) + MediaPipe Vision $_mpTasksVersion',
   );
 }
 
-Future<void> _ensureNativeMathWasm(File target) async {
+Future<void> _ensureMediaPipeAssets(Directory cacheDir, Directory outDir) async {
+  final mpCache = Directory('${cacheDir.path}/mediapipe')
+    ..createSync(recursive: true);
+  final mpOut = Directory('${outDir.path}/mediapipe')
+    ..createSync(recursive: true);
+  final mpWasmOut = Directory('${mpOut.path}/wasm')
+    ..createSync(recursive: true);
+  final mpModelsOut = Directory('${mpOut.path}/models')
+    ..createSync(recursive: true);
+
+  final tgzFile = File('${mpCache.path}/tasks-vision-$_mpTasksVersion.tgz');
+  await _ensureVerifiedFile(
+    tgzFile,
+    url: _mpTasksUrl,
+    expectedSha256: _mpTasksSha256,
+    label: '@mediapipe/tasks-vision $_mpTasksVersion',
+  );
+
+  // Extract only the exact vision runtime files needed for browser inference.
+  final extractDir = Directory('${mpCache.path}/extracted-$_mpTasksVersion');
+  final bundleFile = File('${extractDir.path}/package/vision_bundle.mjs');
+  if (!bundleFile.existsSync()) {
+    extractDir.createSync(recursive: true);
+    await _runChecked('tar', [
+      '-xzf',
+      tgzFile.path,
+      '-C',
+      extractDir.path,
+      'package/vision_bundle.mjs',
+      'package/wasm/vision_wasm_internal.js',
+      'package/wasm/vision_wasm_internal.wasm',
+    ]);
+  }
+  File('${extractDir.path}/package/vision_bundle.mjs')
+      .copySync('${mpOut.path}/vision_bundle.mjs');
+  File('${extractDir.path}/package/wasm/vision_wasm_internal.js')
+      .copySync('${mpWasmOut.path}/vision_wasm_internal.js');
+  File('${extractDir.path}/package/wasm/vision_wasm_internal.wasm')
+      .copySync('${mpWasmOut.path}/vision_wasm_internal.wasm');
+
+  for (final model in _mpModels) {
+    final cached = File('${mpCache.path}/${model.name}');
+    await _ensureVerifiedFile(
+      cached,
+      url: model.url,
+      expectedSha256: model.sha256,
+      label: model.name,
+    );
+    cached.copySync('${mpModelsOut.path}/${model.name}');
+  }
+}
+
+Future<void> _ensureVerifiedFile(
+  File target, {
+  required String url,
+  required String expectedSha256,
+  required String label,
+}) async {
   if (target.existsSync()) {
     final hash = await _sha256File(target);
-    if (hash == _nativeMathSha256) {
-      stdout.writeln('[photo_worker] Using cached native_math.wasm (SHA-256 OK).');
+    if (hash == expectedSha256) {
+      stdout.writeln('[photo_worker] Using cached $label (SHA-256 OK).');
       return;
     }
-    stdout.writeln('[photo_worker] Cached native_math.wasm hash mismatch; re-downloading...');
+    stdout.writeln('[photo_worker] Cached $label hash mismatch; re-downloading...');
     target.deleteSync();
   }
 
-  stdout.writeln('[photo_worker] Downloading native_math-wasm32-wasi.wasm ($_artifactTag)...');
+  stdout.writeln('[photo_worker] Downloading $label...');
   final tmp = File('${target.path}.tmp');
   final client = HttpClient();
   try {
-    final request = await client.getUrl(Uri.parse(_nativeMathUrl));
+    final request = await client.getUrl(Uri.parse(url));
     request.followRedirects = true;
     final response = await request.close();
     if (response.statusCode != 200) {
-      throw StateError(
-        'Failed to download $_nativeMathUrl: HTTP ${response.statusCode}',
-      );
+      throw StateError('Failed to download $url: HTTP ${response.statusCode}');
     }
     final sink = tmp.openWrite();
     await response.pipe(sink);
@@ -120,20 +217,19 @@ Future<void> _ensureNativeMathWasm(File target) async {
   }
 
   final hash = await _sha256File(tmp);
-  if (hash != _nativeMathSha256) {
+  if (hash != expectedSha256) {
     tmp.deleteSync();
     throw StateError(
-      'SHA-256 mismatch for native_math.wasm!\n'
-      '  Expected: $_nativeMathSha256\n'
+      'SHA-256 mismatch for $label!\n'
+      '  Expected: $expectedSha256\n'
       '  Actual:   $hash',
     );
   }
   tmp.renameSync(target.path);
-  stdout.writeln('[photo_worker] Verified native_math.wasm SHA-256.');
+  stdout.writeln('[photo_worker] Verified $label SHA-256.');
 }
 
 Future<String> _sha256File(File file) async {
-  // Use system sha256sum / shasum if available; fallback to openssl.
   for (final cmd in [
     ('sha256sum', [file.path]),
     ('shasum', ['-a', '256', file.path]),

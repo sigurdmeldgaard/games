@@ -44,7 +44,7 @@ self.onmessage = async (event) => {
     return;
   }
 
-  if (type === 'process') {
+  if (type === 'process' || type === 'processSemantic') {
     try {
       await ensureInitialized();
       const rgba =
@@ -56,13 +56,33 @@ self.onmessage = async (event) => {
       const detail = Number(msg.detail ?? 0.45);
       const includeInnerLines = Boolean(msg.includeInnerLines ?? true);
 
-      const jsonStr = globalThis.__processPhotoColoring(
-        rgba,
-        width,
-        height,
-        detail,
-        includeInnerLines,
-      );
+      let jsonStr;
+      if (
+        type === 'processSemantic' &&
+        msg.semanticMask &&
+        typeof globalThis.__processSemanticPhoto === 'function'
+      ) {
+        const mask =
+          msg.semanticMask instanceof Uint8Array
+            ? msg.semanticMask
+            : new Uint8Array(msg.semanticMask);
+        jsonStr = globalThis.__processSemanticPhoto(
+          rgba,
+          mask,
+          width,
+          height,
+          detail,
+          includeInnerLines,
+        );
+      } else {
+        jsonStr = globalThis.__processPhotoColoring(
+          rgba,
+          width,
+          height,
+          detail,
+          includeInnerLines,
+        );
+      }
       self.postMessage({
         id,
         ok: true,

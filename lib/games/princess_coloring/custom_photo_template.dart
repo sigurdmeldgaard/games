@@ -54,8 +54,292 @@ enum PrincessFrameStyle {
   }
 }
 
-/// A draggable, resizable, rotatable colorable vector prop placed on top of a
-/// photo coloring page (crown, tiara, fairy wings, unicorn horn, wand, bow).
+enum PrincessBackgroundScene {
+  castle('Eventyr-slot', '🏰'),
+  meadow('Blomster-eng', '🌸'),
+  rainbow('Regnbue-skyer', '🌈'),
+  plain('Hvidt papir', '📄');
+
+  const PrincessBackgroundScene(this.label, this.emoji);
+  final String label;
+  final String emoji;
+
+  static PrincessBackgroundScene fromName(String? name) {
+    for (final v in values) {
+      if (v.name == name) return v;
+    }
+    return PrincessBackgroundScene.castle;
+  }
+}
+
+/// Compact 478-landmark Face Mesh subset extracted on-device by MediaPipe
+/// FaceLandmarker for clean storybook eyes, brows, rosy cheeks, dainty nose,
+/// colorable lips, and tilted auto-crown placement.
+class StorybookFaceData {
+  const StorybookFaceData({
+    this.lBrow = const [],
+    this.rBrow = const [],
+    this.lEye = const [],
+    this.rEye = const [],
+    this.lIris,
+    this.rIris,
+    this.noseTip,
+    this.noseL,
+    this.noseR,
+    this.lCheek,
+    this.rCheek,
+    this.outerLips = const [],
+    this.innerLips = const [],
+    this.foreheadTop,
+    this.templeL,
+    this.templeR,
+    this.eyeOuterL,
+    this.eyeOuterR,
+  });
+
+  final List<double> lBrow;
+  final List<double> rBrow;
+  final List<double> lEye;
+  final List<double> rEye;
+  final (double, double)? lIris;
+  final (double, double)? rIris;
+  final (double, double)? noseTip;
+  final (double, double)? noseL;
+  final (double, double)? noseR;
+  final (double, double)? lCheek;
+  final (double, double)? rCheek;
+  final List<double> outerLips;
+  final List<double> innerLips;
+  final (double, double)? foreheadTop;
+  final (double, double)? templeL;
+  final (double, double)? templeR;
+  final (double, double)? eyeOuterL;
+  final (double, double)? eyeOuterR;
+
+  double get headAngle {
+    if (eyeOuterL != null && eyeOuterR != null) {
+      final dx = eyeOuterR!.$1 - eyeOuterL!.$1;
+      final dy = eyeOuterR!.$2 - eyeOuterL!.$2;
+      if (dx.abs() > 0.01) {
+        return math.atan2(dy, dx).clamp(-0.45, 0.45);
+      }
+    }
+    return 0.0;
+  }
+
+  double get faceWidth {
+    if (templeL != null && templeR != null) {
+      return (templeR!.$1 - templeL!.$1).abs().clamp(0.10, 0.55);
+    }
+    if (eyeOuterL != null && eyeOuterR != null) {
+      return ((eyeOuterR!.$1 - eyeOuterL!.$1).abs() * 1.9).clamp(0.10, 0.55);
+    }
+    return 0.22;
+  }
+
+  /// Auto-placed crown/tiara/horn anchor sitting gently above the forehead
+  /// and matching head tilt and face width.
+  ({double cx, double cy, double scale, double rotation}) get crownPlacement {
+    final top = foreheadTop;
+    if (top == null) {
+      return (cx: 0.50, cy: 0.16, scale: 1.0, rotation: 0.0);
+    }
+    final fw = faceWidth;
+    final ang = headAngle;
+    final offset = fw * 0.48;
+    return (
+      cx: (top.$1 + math.sin(ang) * offset).clamp(0.12, 0.88),
+      cy: (top.$2 - math.cos(ang) * offset).clamp(0.08, 0.52),
+      scale: (fw / 0.21).clamp(0.55, 1.35),
+      rotation: ang,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+        if (lBrow.isNotEmpty) 'lBrow': lBrow,
+        if (rBrow.isNotEmpty) 'rBrow': rBrow,
+        if (lEye.isNotEmpty) 'lEye': lEye,
+        if (rEye.isNotEmpty) 'rEye': rEye,
+        if (lIris != null) 'lIris': [_r4(lIris!.$1), _r4(lIris!.$2)],
+        if (rIris != null) 'rIris': [_r4(rIris!.$1), _r4(rIris!.$2)],
+        if (noseTip != null) 'noseTip': [_r4(noseTip!.$1), _r4(noseTip!.$2)],
+        if (noseL != null) 'noseL': [_r4(noseL!.$1), _r4(noseL!.$2)],
+        if (noseR != null) 'noseR': [_r4(noseR!.$1), _r4(noseR!.$2)],
+        if (lCheek != null) 'lCheek': [_r4(lCheek!.$1), _r4(lCheek!.$2)],
+        if (rCheek != null) 'rCheek': [_r4(rCheek!.$1), _r4(rCheek!.$2)],
+        if (outerLips.isNotEmpty) 'outerLips': outerLips,
+        if (innerLips.isNotEmpty) 'innerLips': innerLips,
+        if (foreheadTop != null)
+          'foreheadTop': [_r4(foreheadTop!.$1), _r4(foreheadTop!.$2)],
+        if (templeL != null) 'templeL': [_r4(templeL!.$1), _r4(templeL!.$2)],
+        if (templeR != null) 'templeR': [_r4(templeR!.$1), _r4(templeR!.$2)],
+        if (eyeOuterL != null)
+          'eyeOuterL': [_r4(eyeOuterL!.$1), _r4(eyeOuterL!.$2)],
+        if (eyeOuterR != null)
+          'eyeOuterR': [_r4(eyeOuterR!.$1), _r4(eyeOuterR!.$2)],
+      };
+
+  static StorybookFaceData? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    List<double> flat(String key) {
+      final v = raw[key];
+      if (v is! List) return const [];
+      return [for (final n in v) (n as num).toDouble()];
+    }
+
+    (double, double)? pt(String key) {
+      final v = raw[key];
+      if (v is! List || v.length < 2) return null;
+      return ((v[0] as num).toDouble(), (v[1] as num).toDouble());
+    }
+
+    final data = StorybookFaceData(
+      lBrow: flat('lBrow'),
+      rBrow: flat('rBrow'),
+      lEye: flat('lEye'),
+      rEye: flat('rEye'),
+      lIris: pt('lIris'),
+      rIris: pt('rIris'),
+      noseTip: pt('noseTip'),
+      noseL: pt('noseL'),
+      noseR: pt('noseR'),
+      lCheek: pt('lCheek'),
+      rCheek: pt('rCheek'),
+      outerLips: flat('outerLips'),
+      innerLips: flat('innerLips'),
+      foreheadTop: pt('foreheadTop'),
+      templeL: pt('templeL'),
+      templeR: pt('templeR'),
+      eyeOuterL: pt('eyeOuterL'),
+      eyeOuterR: pt('eyeOuterR'),
+    );
+    if (data.lEye.isEmpty && data.rEye.isEmpty && data.foreheadTop == null) {
+      return null;
+    }
+    return data;
+  }
+}
+
+/// Compact body pose anchors extracted on-device by MediaPipe PoseLandmarker
+/// for auto-placing fairy wings behind shoulders and wands near hands.
+class PoseAnchors {
+  const PoseAnchors({
+    this.lShoulder,
+    this.rShoulder,
+    this.lElbow,
+    this.rElbow,
+    this.lWrist,
+    this.rWrist,
+    this.lHip,
+    this.rHip,
+  });
+
+  /// `(x, y, visibility)` normalized to `[0..1]`.
+  final (double, double, double)? lShoulder;
+  final (double, double, double)? rShoulder;
+  final (double, double, double)? lElbow;
+  final (double, double, double)? rElbow;
+  final (double, double, double)? lWrist;
+  final (double, double, double)? rWrist;
+  final (double, double, double)? lHip;
+  final (double, double, double)? rHip;
+
+  ({double cx, double cy, double scale, double rotation})? get wingsPlacement {
+    final ls = lShoulder;
+    final rs = rShoulder;
+    if (ls == null || rs == null || ls.$3 < 0.25 || rs.$3 < 0.25) return null;
+    final midX = (ls.$1 + rs.$1) * 0.5;
+    final midY = (ls.$2 + rs.$2) * 0.5;
+    final dx = ls.$1 - rs.$1;
+    final dy = ls.$2 - rs.$2;
+    final shW = math.sqrt(dx * dx + dy * dy);
+    return (
+      cx: midX.clamp(0.18, 0.82),
+      cy: (midY + 0.04).clamp(0.24, 0.78),
+      scale: ((shW * 1.18) / 0.34).clamp(0.68, 1.48),
+      rotation: 0.0,
+    );
+  }
+
+  ({double cx, double cy, double scale, double rotation})? get wandPlacement {
+    bool valid((double, double, double)? p) =>
+        p != null &&
+        p.$3 >= 0.35 &&
+        p.$1 >= 0.08 &&
+        p.$1 <= 0.92 &&
+        p.$2 >= 0.18 &&
+        p.$2 <= 0.90;
+
+    if (valid(rWrist)) {
+      return (
+        cx: (rWrist!.$1 - 0.05).clamp(0.10, 0.90),
+        cy: (rWrist!.$2 - 0.06).clamp(0.14, 0.86),
+        scale: 0.82,
+        rotation: -0.35,
+      );
+    }
+    if (valid(lWrist)) {
+      return (
+        cx: (lWrist!.$1 + 0.05).clamp(0.10, 0.90),
+        cy: (lWrist!.$2 - 0.06).clamp(0.14, 0.86),
+        scale: 0.82,
+        rotation: 0.35,
+      );
+    }
+    return null;
+  }
+
+  Map<String, Object?> toJson() => {
+        if (lShoulder != null)
+          'lShoulder': [_r4(lShoulder!.$1), _r4(lShoulder!.$2), _r4(lShoulder!.$3)],
+        if (rShoulder != null)
+          'rShoulder': [_r4(rShoulder!.$1), _r4(rShoulder!.$2), _r4(rShoulder!.$3)],
+        if (lElbow != null)
+          'lElbow': [_r4(lElbow!.$1), _r4(lElbow!.$2), _r4(lElbow!.$3)],
+        if (rElbow != null)
+          'rElbow': [_r4(rElbow!.$1), _r4(rElbow!.$2), _r4(rElbow!.$3)],
+        if (lWrist != null)
+          'lWrist': [_r4(lWrist!.$1), _r4(lWrist!.$2), _r4(lWrist!.$3)],
+        if (rWrist != null)
+          'rWrist': [_r4(rWrist!.$1), _r4(rWrist!.$2), _r4(rWrist!.$3)],
+        if (lHip != null) 'lHip': [_r4(lHip!.$1), _r4(lHip!.$2), _r4(lHip!.$3)],
+        if (rHip != null) 'rHip': [_r4(rHip!.$1), _r4(rHip!.$2), _r4(rHip!.$3)],
+      };
+
+  static PoseAnchors? fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    (double, double, double)? pt(String key) {
+      final v = raw[key];
+      if (v is! List || v.length < 2) return null;
+      return (
+        (v[0] as num).toDouble(),
+        (v[1] as num).toDouble(),
+        v.length >= 3 ? (v[2] as num).toDouble() : 1.0,
+      );
+    }
+
+    final anchors = PoseAnchors(
+      lShoulder: pt('lShoulder'),
+      rShoulder: pt('rShoulder'),
+      lElbow: pt('lElbow'),
+      rElbow: pt('rElbow'),
+      lWrist: pt('lWrist'),
+      rWrist: pt('rWrist'),
+      lHip: pt('lHip'),
+      rHip: pt('rHip'),
+    );
+    if (anchors.lShoulder == null &&
+        anchors.rShoulder == null &&
+        anchors.lWrist == null &&
+        anchors.rWrist == null) {
+      return null;
+    }
+    return anchors;
+  }
+}
+
+/// A draggable, resizable, rotatable colorable vector prop placed on top of
+/// (or behind, e.g. fairy wings) a photo coloring page.
 class PrincessProp {
   const PrincessProp({
     required this.id,
@@ -64,6 +348,7 @@ class PrincessProp {
     required this.cy,
     this.scale = 1.0,
     this.rotation = 0.0,
+    this.behindPerson = false,
   });
 
   final String id;
@@ -73,11 +358,16 @@ class PrincessProp {
   final double scale;
   final double rotation;
 
+  /// When true in semantic person mode (e.g., fairy wings), drawn behind the
+  /// segmented person and in front of the fairy-tale background!
+  final bool behindPerson;
+
   PrincessProp copyWith({
     double? cx,
     double? cy,
     double? scale,
     double? rotation,
+    bool? behindPerson,
   }) {
     return PrincessProp(
       id: id,
@@ -86,6 +376,7 @@ class PrincessProp {
       cy: (cy ?? this.cy).clamp(0.05, 0.95),
       scale: (scale ?? this.scale).clamp(0.45, 2.2),
       rotation: rotation ?? this.rotation,
+      behindPerson: behindPerson ?? this.behindPerson,
     );
   }
 
@@ -96,6 +387,7 @@ class PrincessProp {
         'y': _r4(cy),
         's': _r4(scale),
         'r': _r4(rotation),
+        if (behindPerson) 'bp': true,
       };
 
   static PrincessProp? fromJson(Object? raw) {
@@ -111,6 +403,7 @@ class PrincessProp {
       cy: y.toDouble().clamp(0.05, 0.95),
       scale: ((raw['s'] as num?)?.toDouble() ?? 1.0).clamp(0.45, 2.2),
       rotation: (raw['r'] as num?)?.toDouble() ?? 0.0,
+      behindPerson: raw['bp'] == true,
     );
   }
 }
@@ -124,6 +417,7 @@ class PhotoPolygonRegion {
     this.points = const [],
     this.loops = const [],
     this.pixelArea = 0,
+    this.kind = 'photo',
   });
 
   final String id;
@@ -135,11 +429,15 @@ class PhotoPolygonRegion {
   final List<List<double>> loops;
   final int pixelArea;
 
+  /// Semantic role: `'photo'`, `'hair'`, `'face'`, or `'outfit'`.
+  final String kind;
+
   List<List<double>> get effectiveLoops =>
       loops.isNotEmpty ? loops : (points.length >= 6 ? [points] : const []);
 
   Map<String, Object> toJson() => {
         'id': id,
+        if (kind != 'photo') 'kind': kind,
         'loops': effectiveLoops,
         'area': pixelArea,
       };
@@ -148,6 +446,7 @@ class PhotoPolygonRegion {
     if (raw is! Map<String, dynamic>) return null;
     final id = raw['id'];
     if (id is! String) return null;
+    final kind = (raw['kind'] as String?) ?? 'photo';
 
     final rawLoops = raw['loops'];
     if (rawLoops is List && rawLoops.isNotEmpty) {
@@ -162,6 +461,7 @@ class PhotoPolygonRegion {
         id: id,
         loops: parsedLoops,
         pixelArea: (raw['area'] as num?)?.toInt() ?? 0,
+        kind: kind,
       );
     }
 
@@ -172,6 +472,7 @@ class PhotoPolygonRegion {
       id: id,
       loops: [parsed],
       pixelArea: (raw['area'] as num?)?.toInt() ?? 0,
+      kind: kind,
     );
   }
 }
@@ -242,6 +543,8 @@ class CustomPhotoTemplateSpec {
     required this.frame,
     required this.createdAtMs,
     this.engine = 'ndarray-wasm',
+    this.faceData,
+    this.backgroundScene = PrincessBackgroundScene.plain,
   });
 
   final String id;
@@ -253,9 +556,16 @@ class CustomPhotoTemplateSpec {
   final PrincessFrameStyle frame;
   final int createdAtMs;
   final String engine;
+  final StorybookFaceData? faceData;
+  final PrincessBackgroundScene backgroundScene;
 
-  Map<String, Object> toJson() => {
-        'v': 1,
+  bool get isSemanticPerson =>
+      engine.contains('semantic') ||
+      regions.any((r) => r.kind != 'photo') ||
+      faceData != null;
+
+  Map<String, Object?> toJson() => {
+        'v': 2,
         'id': id,
         'title': title,
         'emoji': emoji,
@@ -263,6 +573,8 @@ class CustomPhotoTemplateSpec {
         'details': [for (final d in details) d.toJson()],
         'props': [for (final p in props) p.toJson()],
         'frame': frame.name,
+        'bg': backgroundScene.name,
+        if (faceData != null) 'face': faceData!.toJson(),
         'ts': createdAtMs,
         'engine': engine,
       };
@@ -293,6 +605,10 @@ class CustomPhotoTemplateSpec {
         for (final p in rawProps) ?PrincessProp.fromJson(p),
       ],
       frame: PrincessFrameStyle.fromName(raw['frame'] as String?),
+      backgroundScene: raw['bg'] is String
+          ? PrincessBackgroundScene.fromName(raw['bg'] as String?)
+          : PrincessBackgroundScene.plain,
+      faceData: StorybookFaceData.fromJson(raw['face']),
       createdAtMs: (raw['ts'] as num?)?.toInt() ?? 0,
       engine: (raw['engine'] as String?) ?? 'ndarray-wasm',
     );
@@ -302,50 +618,100 @@ class CustomPhotoTemplateSpec {
   /// so gradients, all 8 fill patterns, brush clipping, zoom, stickers, undo,
   /// and PNG export work identically to the 12 built-in pages!
   ColoringPageTemplate toColoringPageTemplate() {
-    final outRegions = <ColoringRegion>[
-      // Solid white backing so every single pixel is cleanly tappable.
-      ColoringRegion(
-        id: 'photo_canvas_bg',
-        pathBuilder: ShapeBuilders.rrect(0, 0, 1, 1),
-        drawOutline: false,
-      ),
-    ];
+    final outRegions = <ColoringRegion>[];
     final outDetails = <ColoringDetailLine>[];
 
-    // 1. Traced simplified photo regions (sorted largest-to-smallest, with
-    //    evenOdd holes preserved so enclosing regions never erase inner ones!).
-    for (final poly in regions) {
-      final loops = poly.effectiveLoops;
-      if (loops.isEmpty) continue;
+    if (isSemanticPerson) {
+      // 1. Colorable fairy-tale background scene behind the segmented person!
+      _appendBackgroundScene(backgroundScene, outRegions, outDetails);
+
+      // 2. Behind-person props (e.g., fairy wings anchored behind shoulders!).
+      for (final prop in props) {
+        if (prop.behindPerson) {
+          _appendProp(prop, outRegions, outDetails, behindOverlayDetails: true);
+        }
+      }
+
+      // 3. Semantic person regions (hair -> outfit parts -> face) with clean
+      //    evenOdd Bézier loops and crisp storybook outlines.
+      for (final poly in regions) {
+        final loops = poly.effectiveLoops;
+        if (loops.isEmpty) continue;
+        final strokeW = switch (poly.kind) {
+          'hair' => 2.55,
+          'face' => 2.35,
+          _ => 2.25,
+        };
+        outRegions.add(
+          ColoringRegion(
+            id: poly.id,
+            pathBuilder: _smoothMultiLoopPolygonBuilder(loops),
+            strokeWidth: strokeW,
+          ),
+        );
+      }
+
+      // 4. Colorable storybook lips region + crisp face details from FaceMesh
+      //    (drawn above face skin and BEHIND foreground crowns/props).
+      if (faceData != null) {
+        _appendStorybookFace(faceData!, outRegions, outDetails);
+      }
+
+      // 5. Crisp outfit detail lines strictly inside clothes (drawn behind
+      //    foreground overlay crowns/props).
+      for (final line in details) {
+        final pts = line.points;
+        if (pts.length < 4) continue;
+        outDetails.add(
+          ColoringDetailLine(
+            pathBuilder: _smoothOpenLineBuilder(pts),
+            strokeWidth: line.strokeWidth,
+            behindOverlay: true,
+          ),
+        );
+      }
+    } else {
+      // General photo mode (pets, toys, landscapes): solid white backing +
+      // traced photo polygons + crisp interior ink lines.
       outRegions.add(
         ColoringRegion(
-          id: poly.id,
-          pathBuilder: _smoothMultiLoopPolygonBuilder(loops),
-          strokeWidth: 1.95,
+          id: 'photo_canvas_bg',
+          pathBuilder: ShapeBuilders.rrect(0, 0, 1, 1),
+          drawOutline: false,
         ),
       );
+
+      for (final poly in regions) {
+        final loops = poly.effectiveLoops;
+        if (loops.isEmpty) continue;
+        outRegions.add(
+          ColoringRegion(
+            id: poly.id,
+            pathBuilder: _smoothMultiLoopPolygonBuilder(loops),
+            strokeWidth: 1.95,
+          ),
+        );
+      }
+
+      for (final line in details) {
+        final pts = line.points;
+        if (pts.length < 4) continue;
+        outDetails.add(
+          ColoringDetailLine(
+            pathBuilder: _smoothOpenLineBuilder(pts),
+            strokeWidth: line.strokeWidth,
+            behindOverlay: true,
+          ),
+        );
+      }
     }
 
-    // 2. Crisp interior Sobel/XDoG detail lines (eyes, smile, whiskers) drawn
-    //    above the photo regions and BEHIND any royal frame / princess props!
-    for (final line in details) {
-      final pts = line.points;
-      if (pts.length < 4) continue;
-      outDetails.add(
-        ColoringDetailLine(
-          pathBuilder: _smoothOpenLineBuilder(pts),
-          strokeWidth: line.strokeWidth,
-          behindOverlay: true,
-        ),
-      );
-    }
-
-    // 3. Optional colorable royal frame border (overlay layer).
+    // 6. Optional colorable royal frame border + foreground props (overlay).
     final overlayRegions = <ColoringRegion>[];
     _appendFrame(frame, overlayRegions, outDetails);
 
-    // 4. Colorable princessification vector props layered cleanly on top!
     for (final prop in props) {
+      if (isSemanticPerson && prop.behindPerson) continue;
       _appendProp(prop, overlayRegions, outDetails);
     }
 
@@ -372,59 +738,120 @@ class CustomPhotoTemplateSpec {
     );
   }
 
-  static List<PrincessProp> defaultPropsForTheme(PrincessTheme theme) {
+  static List<PrincessProp> defaultPropsForTheme(PrincessTheme theme) =>
+      autoPropsForTheme(theme);
+
+  /// Smart auto-placement using detected facial forehead/tilt and shoulder/wrist
+  /// anchors when available, falling back cleanly to centered defaults.
+  static List<PrincessProp> autoPropsForTheme(
+    PrincessTheme theme, {
+    StorybookFaceData? face,
+    PoseAnchors? pose,
+    bool hasSemanticPerson = false,
+  }) {
+    final head = face?.crownPlacement ??
+        (cx: 0.50, cy: 0.16, scale: 1.0, rotation: 0.0);
+    final wings = pose?.wingsPlacement ??
+        (cx: 0.50, cy: 0.50, scale: 1.05, rotation: 0.0);
+    final wand = pose?.wandPlacement;
+
     switch (theme) {
       case PrincessTheme.princess:
-        return const [
+        return [
           PrincessProp(
             id: 'prop_crown_1',
             kind: PrincessPropKind.crown,
-            cx: 0.50,
-            cy: 0.16,
-            scale: 1.0,
+            cx: head.cx,
+            cy: head.cy,
+            scale: head.scale,
+            rotation: head.rotation,
           ),
         ];
       case PrincessTheme.fairy:
-        return const [
+        return [
           PrincessProp(
             id: 'prop_wings_1',
             kind: PrincessPropKind.fairyWings,
-            cx: 0.50,
-            cy: 0.52,
-            scale: 1.05,
+            cx: wings.cx,
+            cy: wings.cy,
+            scale: wings.scale,
+            rotation: wings.rotation,
+            behindPerson: hasSemanticPerson,
           ),
           PrincessProp(
             id: 'prop_tiara_1',
             kind: PrincessPropKind.tiara,
-            cx: 0.50,
-            cy: 0.17,
-            scale: 0.92,
+            cx: head.cx,
+            cy: (head.cy + 0.01).clamp(0.07, 0.52),
+            scale: (head.scale * 0.94).clamp(0.55, 1.35),
+            rotation: head.rotation,
           ),
+          if (wand != null)
+            PrincessProp(
+              id: 'prop_wand_1',
+              kind: PrincessPropKind.magicWand,
+              cx: wand.cx,
+              cy: wand.cy,
+              scale: wand.scale,
+              rotation: wand.rotation,
+            ),
         ];
       case PrincessTheme.unicorn:
-        return const [
+        return [
           PrincessProp(
             id: 'prop_horn_1',
             kind: PrincessPropKind.unicornHorn,
-            cx: 0.50,
-            cy: 0.16,
-            scale: 1.0,
+            cx: head.cx,
+            cy: head.cy,
+            scale: head.scale,
+            rotation: head.rotation,
           ),
-          PrincessProp(
-            id: 'prop_wand_1',
-            kind: PrincessPropKind.magicWand,
-            cx: 0.80,
-            cy: 0.72,
-            scale: 0.90,
-            rotation: -0.35,
-          ),
+          if (wand != null)
+            PrincessProp(
+              id: 'prop_wand_1',
+              kind: PrincessPropKind.magicWand,
+              cx: wand.cx,
+              cy: wand.cy,
+              scale: wand.scale,
+              rotation: wand.rotation,
+            )
+          else if (!hasSemanticPerson)
+            const PrincessProp(
+              id: 'prop_wand_1',
+              kind: PrincessPropKind.magicWand,
+              cx: 0.80,
+              cy: 0.72,
+              scale: 0.90,
+              rotation: -0.35,
+            ),
         ];
       case PrincessTheme.clean:
         return const [];
     }
   }
 
-  static PrincessFrameStyle defaultFrameForTheme(PrincessTheme theme) {
+  static PrincessBackgroundScene defaultBackgroundForTheme(
+    PrincessTheme theme, {
+    required bool hasSemanticPerson,
+  }) {
+    if (!hasSemanticPerson) return PrincessBackgroundScene.plain;
+    switch (theme) {
+      case PrincessTheme.princess:
+        return PrincessBackgroundScene.castle;
+      case PrincessTheme.fairy:
+        return PrincessBackgroundScene.meadow;
+      case PrincessTheme.unicorn:
+        return PrincessBackgroundScene.rainbow;
+      case PrincessTheme.clean:
+        return PrincessBackgroundScene.plain;
+    }
+  }
+
+  static PrincessFrameStyle defaultFrameForTheme(
+    PrincessTheme theme, {
+    bool hasSemanticPerson = false,
+  }) {
+    if (hasSemanticPerson) return PrincessFrameStyle.none;
     switch (theme) {
       case PrincessTheme.princess:
         return PrincessFrameStyle.royalMirror;
@@ -564,8 +991,9 @@ Path Function(Size) _transformed(
 void _appendProp(
   PrincessProp prop,
   List<ColoringRegion> regions,
-  List<ColoringDetailLine> details,
-) {
+  List<ColoringDetailLine> details, {
+  bool behindOverlayDetails = false,
+}) {
   final p = prop.id;
   switch (prop.kind) {
     case PrincessPropKind.crown:
@@ -642,6 +1070,7 @@ void _appendProp(
             prop,
           ),
           strokeWidth: 1.5,
+          behindOverlay: behindOverlayDetails,
         ),
         ColoringDetailLine(
           pathBuilder: _transformed(
@@ -649,6 +1078,7 @@ void _appendProp(
             prop,
           ),
           strokeWidth: 1.5,
+          behindOverlay: behindOverlayDetails,
         ),
       ]);
 
@@ -831,6 +1261,7 @@ void _appendProp(
             prop,
           ),
           strokeWidth: 1.9,
+          behindOverlay: behindOverlayDetails,
         ),
         ColoringDetailLine(
           pathBuilder: _transformed(
@@ -838,6 +1269,7 @@ void _appendProp(
             prop,
           ),
           strokeWidth: 1.9,
+          behindOverlay: behindOverlayDetails,
         ),
         ColoringDetailLine(
           pathBuilder: _transformed(
@@ -845,6 +1277,7 @@ void _appendProp(
             prop,
           ),
           strokeWidth: 1.8,
+          behindOverlay: behindOverlayDetails,
         ),
       ]);
 
@@ -882,6 +1315,7 @@ void _appendProp(
             prop,
           ),
           strokeWidth: 1.5,
+          behindOverlay: behindOverlayDetails,
         ),
         ColoringDetailLine(
           pathBuilder: _transformed(
@@ -889,6 +1323,7 @@ void _appendProp(
             prop,
           ),
           strokeWidth: 1.5,
+          behindOverlay: behindOverlayDetails,
         ),
       ]);
 
@@ -1091,5 +1526,528 @@ void _appendFrame(
           strokeWidth: 1.5,
         ),
       ]);
+  }
+}
+
+void _appendBackgroundScene(
+  PrincessBackgroundScene scene,
+  List<ColoringRegion> regions,
+  List<ColoringDetailLine> details,
+) {
+  // Every scene starts with a full tappable sky backdrop.
+  regions.add(
+    ColoringRegion(
+      id: 'bg_sky',
+      pathBuilder: ShapeBuilders.rrect(0, 0, 1, 1),
+      drawOutline: false,
+    ),
+  );
+
+  switch (scene) {
+    case PrincessBackgroundScene.plain:
+      return;
+
+    case PrincessBackgroundScene.castle:
+      // Fluffy clouds in upper sky
+      regions.addAll([
+        ColoringRegion(
+          id: 'bg_cloud_l',
+          pathBuilder: ShapeBuilders.cloud(0.16, 0.14, 0.095),
+          strokeWidth: 2.1,
+        ),
+        ColoringRegion(
+          id: 'bg_cloud_r',
+          pathBuilder: ShapeBuilders.cloud(0.84, 0.15, 0.090),
+          strokeWidth: 2.1,
+        ),
+        // Rolling meadow hill at the bottom
+        ColoringRegion(
+          id: 'bg_castle_hill',
+          pathBuilder: (Size s) => Path()
+            ..moveTo(0, 0.76 * s.height)
+            ..quadraticBezierTo(
+              0.25 * s.width,
+              0.70 * s.height,
+              0.50 * s.width,
+              0.76 * s.height,
+            )
+            ..quadraticBezierTo(
+              0.75 * s.width,
+              0.82 * s.height,
+              s.width,
+              0.74 * s.height,
+            )
+            ..lineTo(s.width, s.height)
+            ..lineTo(0, s.height)
+            ..close(),
+          strokeWidth: 2.2,
+        ),
+        // Connecting fairy-tale battlement wall behind the person
+        ColoringRegion(
+          id: 'bg_castle_wall',
+          pathBuilder: ShapeBuilders.battlementWall(
+            0.12,
+            0.57,
+            0.76,
+            0.23,
+            merlons: 9,
+            merlonH: 0.024,
+          ),
+          strokeWidth: 2.1,
+        ),
+        // Left fairytale tower
+        ColoringRegion(
+          id: 'bg_tower_l_body',
+          pathBuilder: ShapeBuilders.rrect(0.055, 0.43, 0.145, 0.36),
+          strokeWidth: 2.2,
+        ),
+        ColoringRegion(
+          id: 'bg_tower_l_roof',
+          pathBuilder: ShapeBuilders.polygon(const [
+            (0.035, 0.435),
+            (0.128, 0.255),
+            (0.220, 0.435),
+          ]),
+          strokeWidth: 2.2,
+        ),
+        ColoringRegion(
+          id: 'bg_tower_l_flag',
+          pathBuilder: ShapeBuilders.polygon(const [
+            (0.128, 0.255),
+            (0.128, 0.195),
+            (0.200, 0.215),
+            (0.128, 0.238),
+          ]),
+          strokeWidth: 1.9,
+        ),
+        ColoringRegion(
+          id: 'bg_tower_l_win',
+          pathBuilder: ShapeBuilders.arch(0.100, 0.50, 0.055, 0.095, pointed: true),
+          strokeWidth: 2.0,
+        ),
+        // Right fairytale tower
+        ColoringRegion(
+          id: 'bg_tower_r_body',
+          pathBuilder: ShapeBuilders.rrect(0.800, 0.45, 0.145, 0.34),
+          strokeWidth: 2.2,
+        ),
+        ColoringRegion(
+          id: 'bg_tower_r_roof',
+          pathBuilder: ShapeBuilders.polygon(const [
+            (0.780, 0.455),
+            (0.872, 0.275),
+            (0.965, 0.455),
+          ]),
+          strokeWidth: 2.2,
+        ),
+        ColoringRegion(
+          id: 'bg_tower_r_flag',
+          pathBuilder: ShapeBuilders.polygon(const [
+            (0.872, 0.275),
+            (0.872, 0.215),
+            (0.944, 0.235),
+            (0.872, 0.258),
+          ]),
+          strokeWidth: 1.9,
+        ),
+        ColoringRegion(
+          id: 'bg_tower_r_win',
+          pathBuilder: ShapeBuilders.arch(0.845, 0.52, 0.055, 0.095, pointed: true),
+          strokeWidth: 2.0,
+        ),
+        // Twinkling sky stars & hearts framing the princess
+        ColoringRegion(
+          id: 'bg_star_tl',
+          pathBuilder: ShapeBuilders.star(0.29, 0.24, 0.032),
+          strokeWidth: 1.8,
+        ),
+        ColoringRegion(
+          id: 'bg_star_tr',
+          pathBuilder: ShapeBuilders.star(0.72, 0.23, 0.030),
+          strokeWidth: 1.8,
+        ),
+        ColoringRegion(
+          id: 'bg_heart_l',
+          pathBuilder: ShapeBuilders.heart(0.11, 0.86, 0.034),
+          strokeWidth: 1.8,
+        ),
+        ColoringRegion(
+          id: 'bg_heart_r',
+          pathBuilder: ShapeBuilders.heart(0.89, 0.86, 0.034),
+          strokeWidth: 1.8,
+        ),
+      ]);
+
+    case PrincessBackgroundScene.meadow:
+      regions.addAll([
+        ColoringRegion(
+          id: 'bg_sun',
+          pathBuilder: ShapeBuilders.circle(0.86, 0.13, 0.068),
+          strokeWidth: 2.1,
+        ),
+        ColoringRegion(
+          id: 'bg_cloud_l',
+          pathBuilder: ShapeBuilders.cloud(0.18, 0.14, 0.092),
+          strokeWidth: 2.1,
+        ),
+        ColoringRegion(
+          id: 'bg_meadow_hill_back',
+          pathBuilder: (Size s) => Path()
+            ..moveTo(0, 0.67 * s.height)
+            ..quadraticBezierTo(
+              0.30 * s.width,
+              0.59 * s.height,
+              0.62 * s.width,
+              0.68 * s.height,
+            )
+            ..quadraticBezierTo(
+              0.84 * s.width,
+              0.74 * s.height,
+              s.width,
+              0.66 * s.height,
+            )
+            ..lineTo(s.width, s.height)
+            ..lineTo(0, s.height)
+            ..close(),
+          strokeWidth: 2.1,
+        ),
+        ColoringRegion(
+          id: 'bg_meadow_hill_front',
+          pathBuilder: (Size s) => Path()
+            ..moveTo(0, 0.78 * s.height)
+            ..quadraticBezierTo(
+              0.24 * s.width,
+              0.84 * s.height,
+              0.52 * s.width,
+              0.77 * s.height,
+            )
+            ..quadraticBezierTo(
+              0.80 * s.width,
+              0.71 * s.height,
+              s.width,
+              0.79 * s.height,
+            )
+            ..lineTo(s.width, s.height)
+            ..lineTo(0, s.height)
+            ..close(),
+          strokeWidth: 2.1,
+        ),
+      ]);
+      // Sunrays
+      for (var i = 0; i < 8; i++) {
+        final a = i * math.pi / 4;
+        details.add(
+          ColoringDetailLine(
+            pathBuilder: ShapeBuilders.linePath([
+              (0.86 + math.cos(a) * 0.082, 0.13 + math.sin(a) * 0.082),
+              (0.86 + math.cos(a) * 0.106, 0.13 + math.sin(a) * 0.106),
+            ]),
+            strokeWidth: 1.8,
+            behindOverlay: true,
+          ),
+        );
+      }
+      // Meadow flowers along left & right sides
+      for (final (id, cx, cy, r) in const [
+        ('bg_fl_1', 0.10, 0.85, 0.048),
+        ('bg_fl_2', 0.21, 0.91, 0.040),
+        ('bg_fl_3', 0.14, 0.73, 0.036),
+        ('bg_fl_4', 0.90, 0.84, 0.048),
+        ('bg_fl_5', 0.79, 0.91, 0.040),
+        ('bg_fl_6', 0.86, 0.72, 0.036),
+      ]) {
+        regions.add(
+          ColoringRegion(
+            id: id,
+            pathBuilder: ShapeBuilders.flower(cx, cy, r),
+            strokeWidth: 2.0,
+          ),
+        );
+        regions.add(
+          ColoringRegion(
+            id: '${id}_c',
+            pathBuilder: ShapeBuilders.circle(cx, cy, r * 0.34),
+            strokeWidth: 1.7,
+          ),
+        );
+      }
+      // Two cute meadow butterflies in the upper flanks
+      for (final (id, bx, by) in const [
+        ('bg_bf_l', 0.13, 0.36),
+        ('bg_bf_r', 0.88, 0.34),
+      ]) {
+        regions.addAll([
+          ColoringRegion(
+            id: '${id}_wl',
+            pathBuilder: ShapeBuilders.oval(bx - 0.028, by, 0.026, 0.020),
+            strokeWidth: 1.8,
+          ),
+          ColoringRegion(
+            id: '${id}_wr',
+            pathBuilder: ShapeBuilders.oval(bx + 0.028, by, 0.026, 0.020),
+            strokeWidth: 1.8,
+          ),
+          ColoringRegion(
+            id: '${id}_body',
+            pathBuilder: ShapeBuilders.oval(bx, by + 0.002, 0.009, 0.024),
+            strokeWidth: 1.7,
+          ),
+        ]);
+      }
+
+    case PrincessBackgroundScene.rainbow:
+      // 5 bold colorable rainbow arches spanning the sky behind the person!
+      const bandWidths = 0.044;
+      const outerR = 0.48;
+      const centerX = 0.50;
+      const centerY = 0.62;
+      for (var b = 0; b < 5; b++) {
+        final rOut = outerR - b * bandWidths;
+        final rIn = rOut - bandWidths;
+        regions.add(
+          ColoringRegion(
+            id: 'bg_rainbow_$b',
+            pathBuilder: (Size s) {
+              const steps = 28;
+              final path = Path();
+              for (var i = 0; i <= steps; i++) {
+                final a = math.pi + (math.pi * i / steps);
+                final x = (centerX + math.cos(a) * rOut) * s.width;
+                final y = (centerY + math.sin(a) * rOut) * s.height;
+                if (i == 0) {
+                  path.moveTo(x, y);
+                } else {
+                  path.lineTo(x, y);
+                }
+              }
+              for (var i = steps; i >= 0; i--) {
+                final a = math.pi + (math.pi * i / steps);
+                final x = (centerX + math.cos(a) * rIn) * s.width;
+                final y = (centerY + math.sin(a) * rIn) * s.height;
+                path.lineTo(x, y);
+              }
+              path.close();
+              return path;
+            },
+            strokeWidth: 2.1,
+          ),
+        );
+      }
+      // Fluffy clouds anchoring the rainbow + magical stars & hearts
+      regions.addAll([
+        ColoringRegion(
+          id: 'bg_cloud_bl',
+          pathBuilder: ShapeBuilders.cloud(0.14, 0.66, 0.115),
+          strokeWidth: 2.2,
+        ),
+        ColoringRegion(
+          id: 'bg_cloud_br',
+          pathBuilder: ShapeBuilders.cloud(0.86, 0.66, 0.115),
+          strokeWidth: 2.2,
+        ),
+        ColoringRegion(
+          id: 'bg_star_1',
+          pathBuilder: ShapeBuilders.star(0.12, 0.16, 0.042),
+          strokeWidth: 1.9,
+        ),
+        ColoringRegion(
+          id: 'bg_star_2',
+          pathBuilder: ShapeBuilders.star(0.88, 0.16, 0.042),
+          strokeWidth: 1.9,
+        ),
+        ColoringRegion(
+          id: 'bg_heart_bl',
+          pathBuilder: ShapeBuilders.heart(0.12, 0.86, 0.038),
+          strokeWidth: 1.9,
+        ),
+        ColoringRegion(
+          id: 'bg_heart_br',
+          pathBuilder: ShapeBuilders.heart(0.88, 0.86, 0.038),
+          strokeWidth: 1.9,
+        ),
+      ]);
+  }
+}
+
+void _appendStorybookFace(
+  StorybookFaceData face,
+  List<ColoringRegion> regions,
+  List<ColoringDetailLine> details,
+) {
+  final fw = face.faceWidth;
+
+  // 1. Colorable lips region (kids can tap to paint pink/red lipstick!)
+  if (face.outerLips.length >= 6) {
+    regions.add(
+      ColoringRegion(
+        id: 'person_lips',
+        pathBuilder: _smoothMultiLoopPolygonBuilder([face.outerLips]),
+        strokeWidth: 1.85,
+      ),
+    );
+  }
+  if (face.innerLips.length >= 4) {
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: _smoothOpenLineBuilder(face.innerLips),
+        strokeWidth: 1.35,
+        behindOverlay: true,
+      ),
+    );
+  }
+
+  // 2. Soft rosy blush ovals on cheeks
+  final cheekRx = (fw * 0.088).clamp(0.010, 0.038);
+  final cheekRy = (fw * 0.056).clamp(0.007, 0.025);
+  for (final c in [face.lCheek, face.rCheek]) {
+    if (c == null) continue;
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: ShapeBuilders.oval(c.$1, c.$2, cheekRx, cheekRy),
+        filled: true,
+        color: const Color(0x36FF6B9D),
+        behindOverlay: true,
+      ),
+    );
+  }
+
+  // 3. Arched storybook eyebrows
+  if (face.lBrow.length >= 4) {
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: _smoothOpenLineBuilder(face.lBrow),
+        strokeWidth: 2.0,
+        behindOverlay: true,
+      ),
+    );
+  }
+  if (face.rBrow.length >= 4) {
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: _smoothOpenLineBuilder(face.rBrow),
+        strokeWidth: 2.0,
+        behindOverlay: true,
+      ),
+    );
+  }
+
+  // 4. Sparkling storybook eyes: white sclera -> dark iris -> 2 white catchlights
+  //    -> crisp eye contour + dainty outer lash!
+  void addEye(List<double> eyeLoop, (double, double)? irisPt, {required bool isRight}) {
+    if (eyeLoop.length < 6) return;
+
+    // White sclera backing so painting skin never fills the eye white
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: _smoothMultiLoopPolygonBuilder([eyeLoop]),
+        filled: true,
+        color: Colors.white,
+        behindOverlay: true,
+      ),
+    );
+
+    // Compute eye bbox to size the iris proportionally
+    var minX = double.infinity;
+    var maxX = -double.infinity;
+    var minY = double.infinity;
+    var maxY = -double.infinity;
+    for (var i = 0; i + 1 < eyeLoop.length; i += 2) {
+      final x = eyeLoop[i];
+      final y = eyeLoop[i + 1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    final eyeW = (maxX - minX).clamp(0.012, 0.14);
+    final eyeH = (maxY - minY).clamp(0.006, 0.08);
+    final icx = irisPt?.$1 ?? (minX + maxX) * 0.5;
+    final icy = irisPt?.$2 ?? (minY + maxY) * 0.5;
+    final irisR = math.min(eyeH * 0.54, eyeW * 0.24).clamp(0.004, 0.022);
+
+    // Dark expressive pupil/iris
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: ShapeBuilders.circle(icx, icy, irisR),
+        filled: true,
+        color: const Color(0xFF2B2D42),
+        behindOverlay: true,
+      ),
+    );
+    // Primary + secondary white sparkle catchlights
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: ShapeBuilders.circle(
+          icx - irisR * 0.34,
+          icy - irisR * 0.34,
+          irisR * 0.34,
+        ),
+        filled: true,
+        color: Colors.white,
+        behindOverlay: true,
+      ),
+    );
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: ShapeBuilders.circle(
+          icx + irisR * 0.32,
+          icy + irisR * 0.30,
+          irisR * 0.17,
+        ),
+        filled: true,
+        color: Colors.white,
+        behindOverlay: true,
+      ),
+    );
+
+    // Crisp eye outline
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: _smoothMultiLoopPolygonBuilder([eyeLoop]),
+        strokeWidth: 1.85,
+        behindOverlay: true,
+      ),
+    );
+
+    // Subtle dainty outer corner lash flick
+    final outerX = isRight ? maxX : minX;
+    final outerY = (minY + maxY) * 0.45;
+    final dir = isRight ? 1.0 : -1.0;
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: ShapeBuilders.linePath([
+          (outerX, outerY),
+          (outerX + dir * eyeW * 0.18, outerY - eyeH * 0.28),
+        ]),
+        strokeWidth: 1.65,
+        behindOverlay: true,
+      ),
+    );
+  }
+
+  addEye(face.lEye, face.lIris, isRight: false);
+  addEye(face.rEye, face.rIris, isRight: true);
+
+  // 5. Dainty curved storybook nose (gentle upturned arc under noseTip)
+  if (face.noseTip != null) {
+    final nt = face.noseTip!;
+    final halfW = (face.noseL != null && face.noseR != null)
+        ? ((face.noseR!.$1 - face.noseL!.$1).abs() * 0.34).clamp(0.008, 0.032)
+        : (fw * 0.065).clamp(0.008, 0.030);
+    final drop = halfW * 0.38;
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: _smoothOpenLineBuilder([
+          nt.$1 - halfW,
+          nt.$2 + drop * 0.25,
+          nt.$1,
+          nt.$2 + drop,
+          nt.$1 + halfW,
+          nt.$2 + drop * 0.25,
+        ]),
+        strokeWidth: 1.65,
+        behindOverlay: true,
+      ),
+    );
   }
 }

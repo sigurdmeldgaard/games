@@ -39,6 +39,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   double _detail = 0.45;
   bool _includeInnerLines = true;
   PrincessTheme _theme = PrincessTheme.princess;
+  PrincessBackgroundScene _backgroundScene = PrincessBackgroundScene.castle;
   PrincessFrameStyle _frame = PrincessFrameStyle.royalMirror;
   List<PrincessProp> _props =
       List<PrincessProp>.from(CustomPhotoTemplateSpec.defaultPropsForTheme(PrincessTheme.princess));
@@ -52,16 +53,40 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   void initState() {
     super.initState();
     _titleController.text = 'Prinsesse-foto';
-    // Start warming up native_math.wasm + photo_worker.wasm immediately so
-    // tracing feels instant once a photo is selected!
+    // Start warming up the photo engine & face/person detector in the background
+    // so tracing feels instant once a photo is selected!
     unawaited(PhotoWorkerBridge.instance.warmup());
 
     if (widget.initialPhoto != null) {
-      _photo = widget.initialPhoto;
-      if (widget.initialPhoto!.suggestedTitle != null) {
-        _titleController.text = widget.initialPhoto!.suggestedTitle!;
-      }
-      _decodeGhostPreview(widget.initialPhoto!);
+      _applyCapturedPhoto(widget.initialPhoto!, runTrace: true);
+    }
+  }
+
+  void _applyCapturedPhoto(CapturedPhoto captured, {required bool runTrace}) {
+    final hasPerson = captured.hasSemanticPerson;
+    final autoProps = CustomPhotoTemplateSpec.autoPropsForTheme(
+      _theme,
+      face: captured.faceData,
+      pose: captured.poseAnchors,
+      hasSemanticPerson: hasPerson,
+    );
+    _photo = captured;
+    _backgroundScene = CustomPhotoTemplateSpec.defaultBackgroundForTheme(
+      _theme,
+      hasSemanticPerson: hasPerson,
+    );
+    _frame = CustomPhotoTemplateSpec.defaultFrameForTheme(
+      _theme,
+      hasSemanticPerson: hasPerson,
+    );
+    _props = List<PrincessProp>.from(autoProps);
+    _selectedPropId = _props.isNotEmpty ? _props.first.id : null;
+    if (captured.suggestedTitle != null &&
+        captured.suggestedTitle!.isNotEmpty) {
+      _titleController.text = captured.suggestedTitle!;
+    }
+    _decodeGhostPreview(captured);
+    if (runTrace) {
       _runTrace();
     }
   }
@@ -102,17 +127,12 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
     try {
       final captured = await PhotoWorkerBridge.instance.pickAndDecodePhoto(
         preferCamera: preferCamera,
-        targetSize: 288,
+        targetSize: 360,
       );
       if (!mounted || captured == null) return;
       setState(() {
-        _photo = captured;
-        if (captured.suggestedTitle != null &&
-            captured.suggestedTitle!.isNotEmpty) {
-          _titleController.text = captured.suggestedTitle!;
-        }
+        _applyCapturedPhoto(captured, runTrace: false);
       });
-      _decodeGhostPreview(captured);
       await _runTrace();
     } catch (e) {
       if (!mounted) return;
@@ -155,10 +175,23 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
 
   void _applyTheme(PrincessTheme theme) {
     SoundEngine.instance.playPop();
-    final defaults = CustomPhotoTemplateSpec.defaultPropsForTheme(theme);
+    final hasPerson = _photo?.hasSemanticPerson ?? false;
+    final defaults = CustomPhotoTemplateSpec.autoPropsForTheme(
+      theme,
+      face: _photo?.faceData,
+      pose: _photo?.poseAnchors,
+      hasSemanticPerson: hasPerson,
+    );
     setState(() {
       _theme = theme;
-      _frame = CustomPhotoTemplateSpec.defaultFrameForTheme(theme);
+      _backgroundScene = CustomPhotoTemplateSpec.defaultBackgroundForTheme(
+        theme,
+        hasSemanticPerson: hasPerson,
+      );
+      _frame = CustomPhotoTemplateSpec.defaultFrameForTheme(
+        theme,
+        hasSemanticPerson: hasPerson,
+      );
       _props = List<PrincessProp>.from(defaults);
       _selectedPropId = _props.isNotEmpty ? _props.first.id : null;
       final currentTitle = _titleController.text.trim();
@@ -180,21 +213,38 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   void _addProp(PrincessPropKind kind) {
     SoundEngine.instance.playPop();
     final id = 'prop_${kind.name}_${_propCounter++}';
-    final defaultPos = switch (kind) {
+    final hasPerson = _photo?.hasSemanticPerson ?? false;
+    final head = _photo?.faceData?.crownPlacement;
+    final wings = _photo?.poseAnchors?.wingsPlacement;
+    final wand = _photo?.poseAnchors?.wandPlacement;
+
+    final (double cx, double cy, double scale, double rot, bool behind) =
+        switch (kind) {
       PrincessPropKind.crown ||
       PrincessPropKind.tiara ||
       PrincessPropKind.unicornHorn =>
-        const (0.50, 0.17),
-      PrincessPropKind.fairyWings => const (0.50, 0.52),
-      PrincessPropKind.magicWand => const (0.80, 0.72),
-      PrincessPropKind.heartRibbon => const (0.50, 0.25),
+        head != null
+            ? (head.cx, head.cy, head.scale, head.rotation, false)
+            : (0.50, 0.17, 1.0, 0.0, false),
+      PrincessPropKind.fairyWings => wings != null
+          ? (wings.cx, wings.cy, wings.scale, wings.rotation, hasPerson)
+          : (0.50, 0.52, 1.0, 0.0, hasPerson),
+      PrincessPropKind.magicWand => wand != null
+          ? (wand.cx, wand.cy, wand.scale, wand.rotation, false)
+          : (0.80, 0.72, 0.90, -0.35, false),
+      PrincessPropKind.heartRibbon =>
+        head != null
+            ? (head.cx, (head.cy + 0.04).clamp(0.10, 0.85), head.scale * 0.85, head.rotation, false)
+            : (0.50, 0.25, 1.0, 0.0, false),
     };
     final prop = PrincessProp(
       id: id,
       kind: kind,
-      cx: defaultPos.$1,
-      cy: defaultPos.$2,
-      scale: 1.0,
+      cx: cx,
+      cy: cy,
+      scale: scale,
+      rotation: rot,
+      behindPerson: behind,
     );
     setState(() {
       _props = [..._props, prop];
@@ -246,6 +296,8 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
       details: trace.details,
       props: _props,
       frame: _frame,
+      backgroundScene: _backgroundScene,
+      faceData: _photo?.faceData,
       createdAtMs: DateTime.now().millisecondsSinceEpoch,
       engine: trace.engine,
     );
@@ -606,7 +658,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                             ),
                             SizedBox(height: 12),
                             Text(
-                              'Tryller foto om til tegning... ✨',
+                              'Finder ansigt og tegner stregen... ✨',
                               style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14,
@@ -720,9 +772,11 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                             selected: _includeInnerLines,
                             selectedColor: const Color(0xFFFFE5F1),
                             checkmarkColor: const Color(0xFFFF4D94),
-                            label: const Text(
-                              'Ansigtslinjer',
-                              style: TextStyle(
+                            label: Text(
+                              (_photo?.hasSemanticPerson ?? false)
+                                  ? 'Tøjdetaljer'
+                                  : 'Ansigtslinjer',
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                               ),
@@ -839,6 +893,18 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                             (p) => p.copyWith(rotation: p.rotation + 0.15),
                           ),
                         ),
+                        if (_photo?.hasSemanticPerson ?? false)
+                          _MiniAdjustBtn(
+                            icon: sel.behindPerson
+                                ? Icons.flip_to_front_rounded
+                                : Icons.flip_to_back_rounded,
+                            tooltip: sel.behindPerson
+                                ? 'Flyt foran'
+                                : 'Flyt bagved',
+                            onTap: () => _updateSelectedProp(
+                              (p) => p.copyWith(behindPerson: !p.behindPerson),
+                            ),
+                          ),
                         _MiniAdjustBtn(
                           icon: Icons.delete_outline_rounded,
                           tooltip: 'Fjern',
@@ -847,6 +913,40 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                         ),
                       ],
                     ),
+                  ),
+                ],
+
+                if (_photo?.hasSemanticPerson ?? false) ...[
+                  const SizedBox(height: 12),
+                  const _SectionLabel('Eventyr-baggrund'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final bg in PrincessBackgroundScene.values)
+                        ChoiceChip(
+                          key: ValueKey('bg_${bg.name}'),
+                          selected: _backgroundScene == bg,
+                          showCheckmark: false,
+                          selectedColor: const Color(0xFF00BBF9),
+                          backgroundColor: const Color(0xFFF6F1F8),
+                          label: Text(
+                            '${bg.emoji} ${bg.label}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                              color: _backgroundScene == bg
+                                  ? Colors.white
+                                  : AppTheme.ink,
+                            ),
+                          ),
+                          onSelected: (_) {
+                            SoundEngine.instance.playClick();
+                            setState(() => _backgroundScene = bg);
+                          },
+                        ),
+                    ],
                   ),
                 ],
 

@@ -16,6 +16,7 @@ class ExtractedRegion {
     required this.loops,
     required this.pixelArea,
     required this.meanRgb,
+    this.kind = 'photo',
   });
 
   final String id;
@@ -27,11 +28,15 @@ class ExtractedRegion {
   final int pixelArea;
   final List<int> meanRgb;
 
+  /// Semantic role: `'photo'`, `'hair'`, `'face'`, or `'outfit'`.
+  final String kind;
+
   /// Outer loop shorthand (loop 0).
   List<double> get points => loops.isNotEmpty ? loops.first : const [];
 
   Map<String, Object> toJson() => {
         'id': id,
+        'kind': kind,
         'loops': loops,
         'area': pixelArea,
         'rgb': meanRgb,
@@ -411,6 +416,696 @@ class NdarrayPhotoColoringEngine {
       details: details,
       engine: 'ndarray-wasm',
     );
+  }
+
+  /// Semantic person coloring-book mode: uses a MediaPipe 6-class mask
+  /// (`0=bg, 1=hair, 2=body-skin, 3=face-skin, 4=clothes, 5=accessories`) to
+  /// completely drop the background, keep hair and face as clean closed regions,
+  /// subdivide clothes+hands cleanly using `package:ndarray` chroma k-means +
+  /// boundary-edge-weighted merging, and trace crisp Canny-NMS Bézier outfit
+  /// detail lines strictly inside the outfit (zero face/background clutter!).
+  PhotoVectorTemplate processSemanticPersonRgba(
+    Uint8List rgba,
+    Uint8List semanticMask,
+    int width,
+    int height, {
+    double detail = 0.45,
+    bool includeInnerLines = true,
+  }) {
+    final n = width * height;
+    if (width < 16 || height < 16 || rgba.length < n * 4 || semanticMask.length < n) {
+      return processRgba(
+        rgba,
+        width,
+        height,
+        detail: detail,
+        includeInnerLines: includeInnerLines,
+      );
+    }
+
+    final d = detail.clamp(0.0, 1.0);
+
+    // Map 6-class MediaPipe categories into 4 clean semantic buckets:
+    // 0 = background, 1 = hair, 2 = face, 3 = body+clothes+hands+accessories
+    final rawSem = Int32List(n);
+    var fgCount = 0;
+    for (var i = 0; i < n; i++) {
+      final m = semanticMask[i];
+      if (m == 0) {
+        rawSem[i] = 0;
+      } else if (m == 1) {
+        rawSem[i] = 1;
+        fgCount++;
+      } else if (m == 3) {
+        rawSem[i] = 2;
+        fgCount++;
+      } else {
+        rawSem[i] = 3;
+        fgCount++;
+      }
+    }
+
+    // If person mask is unexpectedly tiny, fall back to general photo mode.
+    if (fgCount < n * 0.03) {
+      return processRgba(
+        rgba,
+        width,
+        height,
+        detail: detail,
+        includeInnerLines: includeInnerLines,
+      );
+    }
+
+    final cleanSem = _majoritySmooth(rawSem, width, height, passes: 2);
+
+    return np.NDArray.scope(() {
+      final rRaw = Float32List(n);
+      final gRaw = Float32List(n);
+      final bRaw = Float32List(n);
+      const inv255 = 1.0 / 255.0;
+      for (var i = 0; i < n; i++) {
+        final o = i * 4;
+        rRaw[i] = rgba[o] * inv255;
+        gRaw[i] = rgba[o + 1] * inv255;
+        bRaw[i] = rgba[o + 2] * inv255;
+      }
+
+      final shape2d = [height, width];
+      final rArr = np.NDArray<np.Float32>.fromTypedData(rRaw, shape2d, np.DType.float32);
+      final gArr = np.NDArray<np.Float32>.fromTypedData(gRaw, shape2d, np.DType.float32);
+      final bArr = np.NDArray<np.Float32>.fromTypedData(bRaw, shape2d, np.DType.float32);
+      final lum0 = np.add(np.add(rArr * 0.299, gArr * 0.587), bArr * 0.114);
+
+      final rS = _guidedFilter(lum0, rArr, 4, 0.011 - d * 0.004);
+      final gS = _guidedFilter(lum0, gArr, 4, 0.011 - d * 0.004);
+      final bS = _guidedFilter(lum0, bArr, 4, 0.011 - d * 0.004);
+      final lumS = np.add(np.add(rS * 0.299, gS * 0.587), bS * 0.114);
+
+      final rG = _gaussianSeparable(rS, _gauss3);
+      final gG = _gaussianSeparable(gS, _gauss3);
+      final bG = _gaussianSeparable(bS, _gauss3);
+
+      final gxR = _convolveSame3x3(rG, _sobelX);
+      final gyR = _convolveSame3x3(rG, _sobelY);
+      final gxG = _convolveSame3x3(gG, _sobelX);
+      final gyG = _convolveSame3x3(gG, _sobelY);
+      final gxB = _convolveSame3x3(bG, _sobelX);
+      final gyB = _convolveSame3x3(bG, _sobelY);
+
+      final magR = _mag(gxR, gyR).toTypedData();
+      final magG = _mag(gxG, gyG).toTypedData();
+      final magB = _mag(gxB, gyB).toTypedData();
+      final gxRd = gxR.toTypedData();
+      final gyRd = gyR.toTypedData();
+      final gxGd = gxG.toTypedData();
+      final gyGd = gyG.toTypedData();
+      final gxBd = gxB.toTypedData();
+      final gyBd = gyB.toTypedData();
+
+      final gFine = _gaussianSeparable(lumS, _gauss3);
+      final gCoarse = _gaussianSeparable(_gaussianSeparable(lumS, _gauss5), _gauss5);
+      final zeroArr = np.NDArray.zeros(const [1, 1], np.DType.float32);
+      final fineDog = np.maximum(np.subtract(gCoarse, gFine), zeroArr).toTypedData();
+
+      final rData = rS.toTypedData();
+      final gData = gS.toTypedData();
+      final bData = bS.toTypedData();
+
+      // Dominant RGB Sobel magnitude & direction
+      final sobelData = Float32List(n);
+      final domGx = Float32List(n);
+      final domGy = Float32List(n);
+      for (var i = 0; i < n; i++) {
+        if (magR[i] >= magG[i] && magR[i] >= magB[i]) {
+          sobelData[i] = magR[i];
+          domGx[i] = gxRd[i];
+          domGy[i] = gyRd[i];
+        } else if (magG[i] >= magB[i]) {
+          sobelData[i] = magG[i];
+          domGx[i] = gxGd[i];
+          domGy[i] = gyGd[i];
+        } else {
+          sobelData[i] = magB[i];
+          domGx[i] = gxBd[i];
+          domGy[i] = gyBd[i];
+        }
+      }
+
+      // ---- 1. Subdivide ONLY body+clothes (cleanSem == 3) via ndarray k-means ----
+      final bodyIdx = <int>[];
+      for (var i = 0; i < n; i++) {
+        if (cleanSem[i] == 3) bodyIdx.add(i);
+      }
+      final nb = bodyIdx.length;
+
+      final partGrid = Int32List(n)..fillRange(0, n, -1);
+      final outfitRegions = <ExtractedRegion>[];
+
+      if (nb >= 80) {
+        final bodyFeat = Float32List(nb * 3);
+        final bodyLum = Float32List(nb);
+        for (var j = 0; j < nb; j++) {
+          final i = bodyIdx[j];
+          final r = rData[i].clamp(0.0, 1.0);
+          final g = gData[i].clamp(0.0, 1.0);
+          final b = bData[i].clamp(0.0, 1.0);
+          final l = 0.299 * r + 0.587 * g + 0.114 * b;
+          bodyLum[j] = l;
+          bodyFeat[j * 3] = l * 0.90;
+          bodyFeat[j * 3 + 1] = (r - g) * 1.95;
+          bodyFeat[j * 3 + 2] = ((r + g) * 0.5 - b) * 1.65;
+        }
+
+        final k = (4 + (d * 3).round()).clamp(4, 7);
+        final bodyLabels = _kmeansQuantizeBalanced(bodyFeat, bodyLum, nb, k);
+        for (var j = 0; j < nb; j++) {
+          partGrid[bodyIdx[j]] = bodyLabels[j];
+        }
+
+        // Smooth outfit sub-labels strictly inside cleanSem == 3
+        var smoothOutfit = Int32List.fromList(partGrid);
+        final counts = <int, int>{};
+        for (var pass = 0; pass < 3; pass++) {
+          final nxt = Int32List.fromList(smoothOutfit);
+          for (var y = 1; y < height - 1; y++) {
+            final row = y * width;
+            for (var x = 1; x < width - 1; x++) {
+              final idx = row + x;
+              if (cleanSem[idx] != 3) continue;
+              counts.clear();
+              var best = smoothOutfit[idx];
+              var bestC = 0;
+              for (var dy = -1; dy <= 1; dy++) {
+                final nRow = (y + dy) * width;
+                for (var dx = -1; dx <= 1; dx++) {
+                  final nbIdx = nRow + x + dx;
+                  if (cleanSem[nbIdx] != 3) continue;
+                  final v = smoothOutfit[nbIdx];
+                  final c = (counts[v] ?? 0) + 1;
+                  counts[v] = c;
+                  if (c > bestC) {
+                    bestC = c;
+                    best = v;
+                  }
+                }
+              }
+              if (bestC >= 5) nxt[idx] = best;
+            }
+          }
+          smoothOutfit = nxt;
+        }
+
+        // Extract connected components strictly inside outfit & merge weak-edge
+        // shadow folds + small speckles so clothes (cardigan, corset, belt, apron)
+        // are clean, chunky fillable shapes!
+        final compGrid = Int32List(n)..fillRange(0, n, -1);
+        final queue = Int32List(n);
+        final compArea = <int>[];
+        final compR = <double>[];
+        final compG = <double>[];
+        final compB = <double>[];
+        var nextComp = 0;
+
+        for (var start = 0; start < n; start++) {
+          if (cleanSem[start] != 3 || compGrid[start] != -1) continue;
+          final target = smoothOutfit[start];
+          final id = nextComp++;
+          compGrid[start] = id;
+          var qh = 0;
+          var qt = 0;
+          queue[qt++] = start;
+          var count = 0;
+          var sr = 0.0;
+          var sg = 0.0;
+          var sb = 0.0;
+          while (qh < qt) {
+            final idx = queue[qh++];
+            count++;
+            sr += rData[idx];
+            sg += gData[idx];
+            sb += bData[idx];
+            final x = idx % width;
+            final y = idx ~/ width;
+            if (x > 0 && cleanSem[idx - 1] == 3 && compGrid[idx - 1] == -1 && smoothOutfit[idx - 1] == target) {
+              compGrid[idx - 1] = id;
+              queue[qt++] = idx - 1;
+            }
+            if (x + 1 < width && cleanSem[idx + 1] == 3 && compGrid[idx + 1] == -1 && smoothOutfit[idx + 1] == target) {
+              compGrid[idx + 1] = id;
+              queue[qt++] = idx + 1;
+            }
+            if (y > 0 && cleanSem[idx - width] == 3 && compGrid[idx - width] == -1 && smoothOutfit[idx - width] == target) {
+              compGrid[idx - width] = id;
+              queue[qt++] = idx - width;
+            }
+            if (y + 1 < height && cleanSem[idx + width] == 3 && compGrid[idx + width] == -1 && smoothOutfit[idx + width] == target) {
+              compGrid[idx + width] = id;
+              queue[qt++] = idx + width;
+            }
+          }
+          compArea.add(count);
+          compR.add(sr);
+          compG.add(sg);
+          compB.add(sb);
+        }
+
+        if (nextComp > 0) {
+          final parent = Int32List.fromList(List<int>.generate(nextComp, (i) => i));
+          final active = List<bool>.filled(nextComp, true);
+          final adjLen = List<Map<int, int>>.generate(nextComp, (_) => {});
+          final adjEdge = List<Map<int, double>>.generate(nextComp, (_) => {});
+
+          int find(int x) {
+            var r = x;
+            while (parent[r] != r) {
+              r = parent[r];
+            }
+            var c = x;
+            while (parent[c] != r) {
+              final nxt = parent[c];
+              parent[c] = r;
+              c = nxt;
+            }
+            return r;
+          }
+
+          for (var y = 0; y < height; y++) {
+            final row = y * width;
+            for (var x = 0; x < width; x++) {
+              final idx = row + x;
+              final a = compGrid[idx];
+              if (a < 0) continue;
+              if (x + 1 < width) {
+                final b = compGrid[idx + 1];
+                if (b >= 0 && a != b) {
+                  final e = math.max(sobelData[idx], sobelData[idx + 1]);
+                  adjLen[a][b] = (adjLen[a][b] ?? 0) + 1;
+                  adjLen[b][a] = (adjLen[b][a] ?? 0) + 1;
+                  adjEdge[a][b] = (adjEdge[a][b] ?? 0.0) + e;
+                  adjEdge[b][a] = (adjEdge[b][a] ?? 0.0) + e;
+                }
+              }
+              if (y + 1 < height) {
+                final b = compGrid[idx + width];
+                if (b >= 0 && a != b) {
+                  final e = math.max(sobelData[idx], sobelData[idx + width]);
+                  adjLen[a][b] = (adjLen[a][b] ?? 0) + 1;
+                  adjLen[b][a] = (adjLen[b][a] ?? 0) + 1;
+                  adjEdge[a][b] = (adjEdge[a][b] ?? 0.0) + e;
+                  adjEdge[b][a] = (adjEdge[b][a] ?? 0.0) + e;
+                }
+              }
+            }
+          }
+
+          var activeCount = nextComp;
+
+          void mergeInto(int small, int target) {
+            small = find(small);
+            target = find(target);
+            if (small == target) return;
+            parent[small] = target;
+            active[small] = false;
+            activeCount--;
+            compArea[target] += compArea[small];
+            compR[target] += compR[small];
+            compG[target] += compG[small];
+            compB[target] += compB[small];
+            adjLen[target].remove(small);
+            adjEdge[target].remove(small);
+            for (final entry in adjLen[small].entries) {
+              final nb = find(entry.key);
+              if (nb == target || !active[nb]) continue;
+              final len = entry.value;
+              final eSum = adjEdge[small][entry.key] ?? 0.0;
+              adjLen[target][nb] = (adjLen[target][nb] ?? 0) + len;
+              adjEdge[target][nb] = (adjEdge[target][nb] ?? 0.0) + eSum;
+              adjLen[nb].remove(small);
+              adjEdge[nb].remove(small);
+              adjLen[nb][target] = (adjLen[nb][target] ?? 0) + len;
+              adjEdge[nb][target] = (adjEdge[nb][target] ?? 0.0) + eSum;
+            }
+            adjLen[small].clear();
+            adjEdge[small].clear();
+          }
+
+          double cDist(int a, int b) {
+            final dr = compR[a] / compArea[a] - compR[b] / compArea[b];
+            final dg = compG[a] / compArea[a] - compG[b] / compArea[b];
+            final db = compB[a] / compArea[a] - compB[b] / compArea[b];
+            return math.sqrt(dr * dr + dg * dg + db * db);
+          }
+
+          double bEdge(int a, int b) {
+            final len = adjLen[a][b] ?? 1;
+            return (adjEdge[a][b] ?? 0.0) / math.max(1, len);
+          }
+
+          // Pass 1: Merge tiny outfit speckles (< minOutfitArea) into best neighbor
+          final minOutfitArea = (nb * (0.011 - d * 0.007)).round().clamp(90, 480);
+          final order = List<int>.generate(nextComp, (i) => i)
+            ..sort((a, b) => compArea[a].compareTo(compArea[b]));
+          for (final rawId in order) {
+            if (activeCount <= 3) break;
+            final id = find(rawId);
+            if (!active[id] || compArea[id] >= minOutfitArea) continue;
+            int? best;
+            var bestCost = double.infinity;
+            for (final e in adjLen[id].entries) {
+              final nb = find(e.key);
+              if (nb == id || !active[nb]) continue;
+              final cost = (bEdge(id, nb) * 1.3 + cDist(id, nb) + 0.03) /
+                  (1.0 + 0.06 * math.sqrt(e.value));
+              if (cost < bestCost) {
+                bestCost = cost;
+                best = nb;
+              }
+            }
+            if (best != null) mergeInto(id, best);
+          }
+
+          // Pass 2: Merge soft shadow folds inside same-colored fabric (e.g., red apron fold!)
+          final weakThresh = 0.30 - d * 0.10;
+          var mergedAny = true;
+          while (mergedAny && activeCount > 4) {
+            mergedAny = false;
+            var pA = -1;
+            var pB = -1;
+            var bestRatio = 1.0;
+            for (var i = 0; i < nextComp; i++) {
+              if (!active[i]) continue;
+              for (final e in adjLen[i].entries) {
+                final nb = find(e.key);
+                if (nb <= i || !active[nb]) continue;
+                final cd = cDist(i, nb);
+                final be = bEdge(i, nb);
+                final limit = cd < 0.22 ? weakThresh * 1.30 : weakThresh;
+                if (be < limit && cd < 0.32) {
+                  final ratio = be / limit;
+                  if (ratio < bestRatio) {
+                    bestRatio = ratio;
+                    pA = i;
+                    pB = nb;
+                  }
+                }
+              }
+            }
+            if (pA != -1 && pB != -1) {
+              if (compArea[pA] < compArea[pB]) {
+                mergeInto(pA, pB);
+              } else {
+                mergeInto(pB, pA);
+              }
+              mergedAny = true;
+            }
+          }
+
+          // Pass 3: Cap outfit parts cleanly (10..24)
+          final maxOutfitParts = (10 + (d * 14).round()).clamp(10, 24);
+          while (activeCount > maxOutfitParts) {
+            var pick = -1;
+            var pickNb = -1;
+            var bestScore = double.infinity;
+            for (var i = 0; i < nextComp; i++) {
+              if (!active[i]) continue;
+              for (final e in adjLen[i].entries) {
+                final nb = find(e.key);
+                if (nb == i || !active[nb]) continue;
+                final score = math.sqrt(compArea[i]) * (bEdge(i, nb) * 1.3 + cDist(i, nb) + 0.04);
+                if (score < bestScore) {
+                  bestScore = score;
+                  pick = i;
+                  pickNb = nb;
+                }
+              }
+            }
+            if (pick == -1 || pickNb == -1) break;
+            mergeInto(pick, pickNb);
+          }
+
+          for (var i = 0; i < n; i++) {
+            if (compGrid[i] >= 0) compGrid[i] = find(compGrid[i]);
+          }
+
+          final roots = <int>{};
+          for (var i = 0; i < n; i++) {
+            if (compGrid[i] >= 0) roots.add(compGrid[i]);
+          }
+          final sortedRoots = roots.toList()
+            ..sort((a, b) => compArea[b].compareTo(compArea[a]));
+
+          final rdpEps = (1.45 - d * 0.35) * (width / 360.0);
+          var oNum = 0;
+          for (final root in sortedRoots) {
+            if (compArea[root] < 80) continue;
+            final rawLoops = _traceAllLoops(compGrid, width, height, root);
+            final encoded = <List<double>>[];
+            for (var li = 0; li < rawLoops.length; li++) {
+              if (li > 0 && rawLoops[li].absArea < 24.0) continue;
+              final simp = _rdpClosed(rawLoops[li].pts, rdpEps, width, height);
+              if (simp.length < 3) continue;
+              encoded.add([
+                for (final p in simp) ...[
+                  _round4((p.$1 / width).clamp(0.0, 1.0)),
+                  _round4((p.$2 / height).clamp(0.0, 1.0)),
+                ],
+              ]);
+            }
+            if (encoded.isNotEmpty) {
+              final area = compArea[root];
+              outfitRegions.add(
+                ExtractedRegion(
+                  id: 'person_outfit_${oNum++}',
+                  kind: 'outfit',
+                  loops: encoded,
+                  pixelArea: area,
+                  meanRgb: [
+                    (compR[root] / area * 255).round().clamp(0, 255),
+                    (compG[root] / area * 255).round().clamp(0, 255),
+                    (compB[root] / area * 255).round().clamp(0, 255),
+                  ],
+                ),
+              );
+            }
+          }
+        }
+      }
+
+      // ---- 2. Assemble semantic regions: Hair -> Outfit parts -> Face ----
+      final regions = <ExtractedRegion>[];
+      final semRdp = 1.65 * (width / 360.0);
+
+      List<List<double>> traceSem(int semId) {
+        final rawLoops = _traceAllLoops(cleanSem, width, height, semId);
+        final out = <List<double>>[];
+        for (var li = 0; li < rawLoops.length; li++) {
+          if (li > 0 && rawLoops[li].absArea < 24.0) continue;
+          final simp = _rdpClosed(rawLoops[li].pts, semRdp, width, height);
+          if (simp.length < 3) continue;
+          out.add([
+            for (final p in simp) ...[
+              _round4((p.$1 / width).clamp(0.0, 1.0)),
+              _round4((p.$2 / height).clamp(0.0, 1.0)),
+            ],
+          ]);
+        }
+        return out;
+      }
+
+      final hairLoops = traceSem(1);
+      if (hairLoops.isNotEmpty) {
+        regions.add(
+          ExtractedRegion(
+            id: 'person_hair',
+            kind: 'hair',
+            loops: hairLoops,
+            pixelArea: _countVal(cleanSem, 1),
+            meanRgb: const [230, 195, 110],
+          ),
+        );
+      }
+
+      regions.addAll(outfitRegions);
+
+      final faceLoops = traceSem(2);
+      if (faceLoops.isNotEmpty) {
+        regions.add(
+          ExtractedRegion(
+            id: 'person_face',
+            kind: 'face',
+            loops: faceLoops,
+            pixelArea: _countVal(cleanSem, 2),
+            meanRgb: const [245, 210, 185],
+          ),
+        );
+      }
+
+      // ---- 3. Crisp ndarray Canny-NMS Bézier details STRICTLY inside clothes ----
+      final details = <ExtractedDetailLine>[];
+      if (includeInnerLines && nb >= 80) {
+        final outfitInk = Float32List(n);
+        var sum = 0.0;
+        var sumSq = 0.0;
+        for (final idx in bodyIdx) {
+          final v = sobelData[idx] + math.max(0.0, fineDog[idx] - 0.015) * 3.8;
+          outfitInk[idx] = v;
+          sum += v;
+          sumSq += v * v;
+        }
+        final mean = sum / nb;
+        final std = math.sqrt(math.max(0.0, sumSq / nb - mean * mean));
+        final hi = math.max(0.24, mean + std * (0.95 - d * 0.35));
+        final loT = hi * 0.42;
+
+        final nms = Float32List(n);
+        for (var y = 2; y < height - 2; y++) {
+          final row = y * width;
+          for (var x = 2; x < width - 2; x++) {
+            final idx = row + x;
+            final v = outfitInk[idx];
+            if (v < loT) continue;
+            final ax = domGx[idx].abs();
+            final ay = domGy[idx].abs();
+            double n1;
+            double n2;
+            if (ax > ay * 2.414) {
+              n1 = outfitInk[idx - 1];
+              n2 = outfitInk[idx + 1];
+            } else if (ay > ax * 2.414) {
+              n1 = outfitInk[idx - width];
+              n2 = outfitInk[idx + width];
+            } else if ((domGx[idx] >= 0) == (domGy[idx] >= 0)) {
+              n1 = outfitInk[idx - width - 1];
+              n2 = outfitInk[idx + width + 1];
+            } else {
+              n1 = outfitInk[idx - width + 1];
+              n2 = outfitInk[idx + width - 1];
+            }
+            if (v >= n1 && v >= n2) nms[idx] = v;
+          }
+        }
+
+        final edge = Uint8List(n);
+        final queue = Int32List(n);
+        var qh = 0;
+        var qt = 0;
+        for (final idx in bodyIdx) {
+          if (nms[idx] >= hi) {
+            edge[idx] = 1;
+            queue[qt++] = idx;
+          }
+        }
+        const dirs = [
+          (1, 0),
+          (1, 1),
+          (0, 1),
+          (-1, 1),
+          (-1, 0),
+          (-1, -1),
+          (0, -1),
+          (1, -1),
+        ];
+        while (qh < qt) {
+          final idx = queue[qh++];
+          final cx = idx % width;
+          final cy = idx ~/ width;
+          for (final (dx, dy) in dirs) {
+            final nx = cx + dx;
+            final ny = cy + dy;
+            if (nx < 2 || nx >= width - 2 || ny < 2 || ny >= height - 2) continue;
+            final nbIdx = ny * width + nx;
+            if (edge[nbIdx] == 0 && nms[nbIdx] >= loT) {
+              edge[nbIdx] = 1;
+              queue[qt++] = nbIdx;
+            }
+          }
+        }
+
+        final visited = Uint8List(n);
+        final chains = <(double score, List<(double, double)> pts)>[];
+        for (var y = 2; y < height - 2; y++) {
+          for (var x = 2; x < width - 2; x++) {
+            final start = y * width + x;
+            if (edge[start] == 0 || visited[start] != 0) continue;
+            visited[start] = 1;
+            final fwd = <(double, double)>[(x + 0.5, y + 0.5)];
+            var score = nms[start];
+
+            void walk(int sx, int sy, List<(double, double)> out) {
+              var cx = sx;
+              var cy = sy;
+              while (out.length < 160) {
+                var bestIdx = -1;
+                var bestVal = -1.0;
+                var bx = cx;
+                var by = cy;
+                for (final (dx, dy) in dirs) {
+                  final nx = cx + dx;
+                  final ny = cy + dy;
+                  if (nx < 2 || nx >= width - 2 || ny < 2 || ny >= height - 2) continue;
+                  final nbIdx = ny * width + nx;
+                  if (edge[nbIdx] != 0 && visited[nbIdx] == 0 && nms[nbIdx] > bestVal) {
+                    bestVal = nms[nbIdx];
+                    bestIdx = nbIdx;
+                    bx = nx;
+                    by = ny;
+                  }
+                }
+                if (bestIdx == -1) break;
+                visited[bestIdx] = 1;
+                cx = bx;
+                cy = by;
+                score += bestVal;
+                out.add((cx + 0.5, cy + 0.5));
+              }
+            }
+
+            walk(x, y, fwd);
+            final bwd = <(double, double)>[];
+            walk(x, y, bwd);
+            final full = [...bwd.reversed, ...fwd];
+            if (full.length >= 6) {
+              chains.add((score, full));
+            }
+          }
+        }
+
+        chains.sort((a, b) => b.$1.compareTo(a.$1));
+        final maxLines = (55 + (d * 75).round()).clamp(55, 130);
+        final rdpEps = 1.05 * (width / 360.0);
+        for (final (_, rawChain) in chains.take(maxLines)) {
+          final simp = _rdpOpen(rawChain, rdpEps, width, height);
+          if (simp.length < 2) continue;
+          details.add(
+            ExtractedDetailLine(
+              points: [
+                for (final p in simp) ...[
+                  _round4((p.$1 / width).clamp(0.0, 1.0)),
+                  _round4((p.$2 / height).clamp(0.0, 1.0)),
+                ],
+              ],
+              strokeWidth: 1.65,
+            ),
+          );
+        }
+      }
+
+      return PhotoVectorTemplate(
+        width: width,
+        height: height,
+        regions: regions,
+        details: details,
+        engine: 'ndarray-semantic',
+      );
+    });
+  }
+
+  int _countVal(Int32List list, int target) {
+    var c = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] == target) c++;
+    }
+    return c;
   }
 
   static final List<double> _sobelX = [

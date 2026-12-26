@@ -205,6 +205,40 @@ void main() {
     expect(result.regions.first.pixelArea, lessThan((size * size * 0.65).round()));
   });
 
+  test('processSemanticPersonRgba separates hair, face, and outfit while excluding background', () {
+    const size = 128;
+    final rgba = _syntheticPortraitRgba(size, size);
+    final mask = Uint8List(size * size);
+    for (var y = 0; y < size; y++) {
+      final ny = y / size;
+      for (var x = 0; x < size; x++) {
+        final nx = x / size;
+        var cls = 0; // background
+        if (ny > 0.52 && (nx - 0.5).abs() < (ny - 0.44) * 0.65) cls = 4; // clothes
+        if (_hypot((nx - 0.5) / 0.20, (ny - 0.36) / 0.22) < 1.0) cls = 1; // hair
+        if (_hypot((nx - 0.5) / 0.14, (ny - 0.36) / 0.16) < 1.0) cls = 3; // face
+        mask[y * size + x] = cls;
+      }
+    }
+
+    final result = engine.processSemanticPersonRgba(
+      rgba,
+      mask,
+      size,
+      size,
+      detail: 0.45,
+      includeInnerLines: true,
+    );
+
+    expect(result.engine, 'ndarray-semantic');
+    final kinds = {for (final r in result.regions) r.kind};
+    expect(kinds, containsAll(['hair', 'face', 'outfit']));
+    // Background was completely removed so no region should cover the entire canvas.
+    for (final r in result.regions) {
+      expect(r.pixelArea, lessThan(size * size * 0.6));
+    }
+  });
+
   test('handles solid-color image gracefully without crashing', () {
     const size = 64;
     final rgba = Uint8List(size * size * 4);
