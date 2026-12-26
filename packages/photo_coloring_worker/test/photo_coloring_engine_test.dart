@@ -169,6 +169,42 @@ void main() {
     expect(hasCenterRegion, isTrue, reason: 'Center region must be preserved');
   });
 
+  test('does not collapse midtones when bright glare and dark shadow outliers exist', () {
+    const size = 128;
+    final rgba = Uint8List(size * size * 4);
+    for (var y = 0; y < size; y++) {
+      final ny = y / size;
+      for (var x = 0; x < size; x++) {
+        final nx = x / size;
+        var r = 175, g = 165, b = 155; // Midtone wall
+        if (nx < 0.08 && ny < 0.12) {
+          r = 255; g = 255; b = 255; // Bright glare outlier
+        } else if (nx > 0.90 && ny > 0.88) {
+          r = 4; g = 4; b = 6; // Pure dark outlier
+        }
+        if (ny > 0.62 && (nx - 0.5).abs() < 0.30) {
+          r = 205; g = 115; b = 155; // Pastel shirt
+        }
+        if (_hypot((nx - 0.5) / 0.20, (ny - 0.38) / 0.22) < 1.0) {
+          r = 92; g = 66; b = 44; // Hair
+        }
+        if (_hypot((nx - 0.5) / 0.14, (ny - 0.40) / 0.16) < 1.0) {
+          r = 215; g = 172; b = 148; // Face
+        }
+        final idx = (y * size + x) * 4;
+        rgba[idx] = r;
+        rgba[idx + 1] = g;
+        rgba[idx + 2] = b;
+        rgba[idx + 3] = 255;
+      }
+    }
+
+    final result = engine.processRgba(rgba, size, size, detail: 0.45);
+    expect(result.regions.length, greaterThanOrEqualTo(5));
+    // Largest single region must NOT swallow >65% of the portrait.
+    expect(result.regions.first.pixelArea, lessThan((size * size * 0.65).round()));
+  });
+
   test('handles solid-color image gracefully without crashing', () {
     const size = 64;
     final rgba = Uint8List(size * size * 4);

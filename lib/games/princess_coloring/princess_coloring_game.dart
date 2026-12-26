@@ -1404,7 +1404,7 @@ class _ColoringPagePainter extends CustomPainter {
       }
     }
 
-    for (final region in template.regions) {
+    void paintRegion(ColoringRegion region) {
       final path = region.pathBuilder(size);
       final fill = fills[region.id];
 
@@ -1472,11 +1472,7 @@ class _ColoringPagePainter extends CustomPainter {
       }
     }
 
-    for (final s in freeStrokes) {
-      _paintStroke(canvas, size, s);
-    }
-
-    for (final d in template.details) {
+    void paintDetail(ColoringDetailLine d) {
       final path = d.pathBuilder(size);
       canvas.drawPath(
         path,
@@ -1487,6 +1483,30 @@ class _ColoringPagePainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
+    }
+
+    // 1. Base regions (photo or built-in template regions)
+    for (final region in template.regions) {
+      if (!region.isOverlay) paintRegion(region);
+    }
+
+    // 2. Photo interior detail lines (drawn behind frames & princess props)
+    for (final d in template.details) {
+      if (d.behindOverlay) paintDetail(d);
+    }
+
+    // 3. Overlay regions (royal frames & colorable princess props)
+    for (final region in template.regions) {
+      if (region.isOverlay) paintRegion(region);
+    }
+
+    for (final s in freeStrokes) {
+      _paintStroke(canvas, size, s);
+    }
+
+    // 4. Foreground details (storybook faces, prop sparkles)
+    for (final d in template.details) {
+      if (!d.behindOverlay) paintDetail(d);
     }
 
     for (final st in stickers) {

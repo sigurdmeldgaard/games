@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -29,6 +30,8 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   final TextEditingController _titleController = TextEditingController();
 
   CapturedPhoto? _photo;
+  ui.Image? _ghostPhotoImage;
+  bool _showGhostPhoto = false;
   PhotoTraceResult? _trace;
   bool _processing = false;
   String? _error;
@@ -58,6 +61,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
       if (widget.initialPhoto!.suggestedTitle != null) {
         _titleController.text = widget.initialPhoto!.suggestedTitle!;
       }
+      _decodeGhostPreview(widget.initialPhoto!);
       _runTrace();
     }
   }
@@ -65,8 +69,31 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   @override
   void dispose() {
     _reprocessDebounce?.cancel();
+    _ghostPhotoImage?.dispose();
     _titleController.dispose();
     super.dispose();
+  }
+
+  void _decodeGhostPreview(CapturedPhoto photo) {
+    try {
+      ui.decodeImageFromPixels(
+        photo.rgba,
+        photo.width,
+        photo.height,
+        ui.PixelFormat.rgba8888,
+        (img) {
+          if (!mounted) {
+            img.dispose();
+            return;
+          }
+          final old = _ghostPhotoImage;
+          setState(() => _ghostPhotoImage = img);
+          old?.dispose();
+        },
+      );
+    } catch (_) {
+      // Optional ghost preview; safe to ignore if decoding fails.
+    }
   }
 
   Future<void> _pickPhoto({required bool preferCamera}) async {
@@ -75,7 +102,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
     try {
       final captured = await PhotoWorkerBridge.instance.pickAndDecodePhoto(
         preferCamera: preferCamera,
-        targetSize: 192,
+        targetSize: 224,
       );
       if (!mounted || captured == null) return;
       setState(() {
@@ -85,6 +112,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
           _titleController.text = captured.suggestedTitle!;
         }
       });
+      _decodeGhostPreview(captured);
       await _runTrace();
     } catch (e) {
       if (!mounted) return;
@@ -535,6 +563,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                         painter: _PhotoPreviewPainter(
                           template: previewTemplate,
                           selectedProp: _selectedProp,
+                          ghostPhoto: _showGhostPhoto ? _ghostPhotoImage : null,
                         ),
                         size: size,
                       ),
@@ -665,23 +694,46 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const _SectionLabel('Enkel ↔ Detaljeret'),
-                      FilterChip(
-                        key: const ValueKey('inner_lines_toggle'),
-                        selected: _includeInnerLines,
-                        selectedColor: const Color(0xFFFFE5F1),
-                        checkmarkColor: const Color(0xFFFF4D94),
-                        label: const Text(
-                          'Ansigtslinjer',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          FilterChip(
+                            key: const ValueKey('ghost_photo_toggle'),
+                            selected: _showGhostPhoto,
+                            selectedColor: const Color(0xFFE0F2FE),
+                            checkmarkColor: const Color(0xFF0284C7),
+                            label: const Text(
+                              'Vis foto',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                            onSelected: (v) {
+                              SoundEngine.instance.playClick();
+                              setState(() => _showGhostPhoto = v);
+                            },
                           ),
-                        ),
-                        onSelected: (v) {
-                          SoundEngine.instance.playClick();
-                          setState(() => _includeInnerLines = v);
-                          _runTrace();
-                        },
+                          FilterChip(
+                            key: const ValueKey('inner_lines_toggle'),
+                            selected: _includeInnerLines,
+                            selectedColor: const Color(0xFFFFE5F1),
+                            checkmarkColor: const Color(0xFFFF4D94),
+                            label: const Text(
+                              'Ansigtslinjer',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                            onSelected: (v) {
+                              SoundEngine.instance.playClick();
+                              setState(() => _includeInnerLines = v);
+                              _runTrace();
+                            },
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1002,10 +1054,12 @@ class _PhotoPreviewPainter extends CustomPainter {
   const _PhotoPreviewPainter({
     required this.template,
     this.selectedProp,
+    this.ghostPhoto,
   });
 
   final ColoringPageTemplate template;
   final PrincessProp? selectedProp;
+  final ui.Image? ghostPhoto;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1014,9 +1068,24 @@ class _PhotoPreviewPainter extends CustomPainter {
 
     canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
 
-    for (final region in template.regions) {
+    final showGhost = ghostPhoto != null;
+    if (showGhost) {
+      paintImage(
+        canvas: canvas,
+        rect: Offset.zero & size,
+        image: ghostPhoto!,
+        fit: BoxFit.cover,
+        opacity: 0.36,
+      );
+    }
+
+    void paintRegion(ColoringRegion region) {
       final path = region.pathBuilder(size);
-      canvas.drawPath(path, Paint()..color = region.defaultColor);
+      // When peeking at the original photo, keep photo regions transparent so
+      // the underlying photo shines through, while keeping overlay props opaque.
+      if (!showGhost || region.isOverlay) {
+        canvas.drawPath(path, Paint()..color = region.defaultColor);
+      }
       if (region.drawOutline) {
         canvas.drawPath(
           path,
@@ -1030,7 +1099,7 @@ class _PhotoPreviewPainter extends CustomPainter {
       }
     }
 
-    for (final d in template.details) {
+    void paintDetail(ColoringDetailLine d) {
       final path = d.pathBuilder(size);
       canvas.drawPath(
         path,
@@ -1041,6 +1110,19 @@ class _PhotoPreviewPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
+    }
+
+    for (final region in template.regions) {
+      if (!region.isOverlay) paintRegion(region);
+    }
+    for (final d in template.details) {
+      if (d.behindOverlay) paintDetail(d);
+    }
+    for (final region in template.regions) {
+      if (region.isOverlay) paintRegion(region);
+    }
+    for (final d in template.details) {
+      if (!d.behindOverlay) paintDetail(d);
     }
 
     // Highlight currently selected draggable prop with a soft pink ring.

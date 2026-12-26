@@ -326,7 +326,8 @@ class CustomPhotoTemplateSpec {
       );
     }
 
-    // 2. Crisp interior Sobel/DoG detail lines (eyes, smile, whiskers, patterns).
+    // 2. Crisp interior Sobel/XDoG detail lines (eyes, smile, whiskers) drawn
+    //    above the photo regions and BEHIND any royal frame / princess props!
     for (final line in details) {
       final pts = line.points;
       if (pts.length < 4) continue;
@@ -334,16 +335,31 @@ class CustomPhotoTemplateSpec {
         ColoringDetailLine(
           pathBuilder: _smoothOpenLineBuilder(pts),
           strokeWidth: line.strokeWidth,
+          behindOverlay: true,
         ),
       );
     }
 
-    // 3. Optional colorable royal frame border.
-    _appendFrame(frame, outRegions, outDetails);
+    // 3. Optional colorable royal frame border (overlay layer).
+    final overlayRegions = <ColoringRegion>[];
+    _appendFrame(frame, overlayRegions, outDetails);
 
     // 4. Colorable princessification vector props layered cleanly on top!
     for (final prop in props) {
-      _appendProp(prop, outRegions, outDetails);
+      _appendProp(prop, overlayRegions, outDetails);
+    }
+
+    for (final r in overlayRegions) {
+      outRegions.add(
+        ColoringRegion(
+          id: r.id,
+          pathBuilder: r.pathBuilder,
+          defaultColor: r.defaultColor,
+          strokeWidth: r.strokeWidth,
+          drawOutline: r.drawOutline,
+          isOverlay: true,
+        ),
+      );
     }
 
     return ColoringPageTemplate(
@@ -942,13 +958,15 @@ void _appendFrame(
       return;
 
     case PrincessFrameStyle.royalMirror:
-      // Colorable outer royal mat with an oval/rounded-rect window punched out.
+      // Colorable outer royal mat with a rounded-rect window punched out via
+      // evenOdd (avoids Skia PathOps differences across Skwasm / CanvasKit).
       regions.add(
         ColoringRegion(
           id: 'frame_royal_border',
           pathBuilder: (Size s) {
-            final outer = Path()..addRect(Offset.zero & s);
-            final inner = Path()
+            return Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(Offset.zero & s)
               ..addRRect(
                 RRect.fromRectAndRadius(
                   Rect.fromLTRB(
@@ -960,7 +978,6 @@ void _appendFrame(
                   Radius.circular(0.12 * s.shortestSide),
                 ),
               );
-            return Path.combine(PathOperation.difference, outer, inner);
           },
           strokeWidth: 2.6,
         ),
@@ -999,7 +1016,6 @@ void _appendFrame(
         ColoringRegion(
           id: 'frame_castle_arch',
           pathBuilder: (Size s) {
-            final outer = Path()..addRect(Offset.zero & s);
             final inner = ShapeBuilders.arch(
               0.075,
               0.055,
@@ -1007,7 +1023,10 @@ void _appendFrame(
               0.885,
               pointed: true,
             )(s);
-            return Path.combine(PathOperation.difference, outer, inner);
+            return Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(Offset.zero & s)
+              ..addPath(inner, Offset.zero);
           },
           strokeWidth: 2.6,
         ),

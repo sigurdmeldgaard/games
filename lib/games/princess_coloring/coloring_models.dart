@@ -15,6 +15,7 @@ class ColoringRegion {
     this.defaultColor = Colors.white,
     this.strokeWidth = 2.4,
     this.drawOutline = true,
+    this.isOverlay = false,
   });
 
   final String id;
@@ -22,6 +23,10 @@ class ColoringRegion {
   final Color defaultColor;
   final double strokeWidth;
   final bool drawOutline;
+
+  /// When true (e.g., royal frames & princess props placed on top of a photo),
+  /// painted after [ColoringDetailLine]s that have `behindOverlay: true`.
+  final bool isOverlay;
 }
 
 /// Decorative non-filled (or filled ink/highlight) line art drawn cleanly on
@@ -33,12 +38,14 @@ class ColoringDetailLine {
     this.strokeWidth = 1.9,
     this.filled = false,
     this.color,
+    this.behindOverlay = false,
   });
 
   final Path Function(Size size) pathBuilder;
   final double strokeWidth;
   final bool filled;
   final Color? color;
+  final bool behindOverlay;
 }
 
 class ColoringPageTemplate {
