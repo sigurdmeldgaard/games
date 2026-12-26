@@ -155,7 +155,8 @@ Future<CapturedPhoto?> _decodeFileToSquareRgba(
     final sh = bitmap.height;
     final side = math.min(sw, sh);
     final sx = (sw - side) * 0.5;
-    final sy = (sh - side) * 0.5;
+    // Keep heads/faces framed on vertical portrait photos instead of cropping them off.
+    final sy = sh > sw ? (sh - side) * 0.10 : (sh - side) * 0.5;
     ctx.drawImage(
       bitmap,
       sx,
@@ -189,7 +190,7 @@ Future<CapturedPhoto?> _decodeFileToSquareRgba(
       if (sw <= 0 || sh <= 0) return null;
       final side = math.min(sw, sh);
       final sx = (sw - side) * 0.5;
-      final sy = (sh - side) * 0.5;
+      final sy = sh > sw ? (sh - side) * 0.10 : (sh - side) * 0.5;
       ctx.drawImage(
         img,
         sx,

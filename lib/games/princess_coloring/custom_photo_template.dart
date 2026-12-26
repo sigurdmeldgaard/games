@@ -321,7 +321,7 @@ class CustomPhotoTemplateSpec {
         ColoringRegion(
           id: poly.id,
           pathBuilder: _smoothMultiLoopPolygonBuilder(loops),
-          strokeWidth: 2.25,
+          strokeWidth: 1.95,
         ),
       );
     }

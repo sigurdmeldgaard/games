@@ -102,7 +102,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
     try {
       final captured = await PhotoWorkerBridge.instance.pickAndDecodePhoto(
         preferCamera: preferCamera,
-        targetSize: 224,
+        targetSize: 288,
       );
       if (!mounted || captured == null) return;
       setState(() {

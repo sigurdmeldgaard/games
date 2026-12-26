@@ -38,12 +38,12 @@ class ExtractedRegion {
       };
 }
 
-/// Decorative interior edge line (e.g., eyes, eyebrows, smile, whiskers)
-/// extracted from Sobel/XDoG edges inside large simplified regions.
+/// Decorative interior edge line (eyes, eyebrows, smile, fingers, clothes
+/// details, patterns) extracted from directional NMS Sobel + XDoG edges.
 class ExtractedDetailLine {
   const ExtractedDetailLine({
     required this.points,
-    this.strokeWidth = 1.8,
+    this.strokeWidth = 1.65,
   });
 
   /// Flat `[x0, y0, x1, y1, ...]` normalized to `[0..1]`.
@@ -82,28 +82,27 @@ class PhotoVectorTemplate {
       };
 }
 
-/// Converts a raw RGBA image into simplified, leak-proof closed coloring-book
-/// vector regions and crisp interior detail lines using `package:ndarray`.
+/// Converts a raw RGBA image into recognizable, clean coloring-book vector
+/// regions and crisp ink detail lines using `package:ndarray`.
 ///
 /// Pipeline:
-/// 1. Normalize RGBA -> `[H, W]` `Float32` channels with gentle 2nd..98th
-///    percentile auto-contrast stretching so indoor/dim photos separate well.
-/// 2. 2-pass edge-preserving **guided filter** via `ndarray.pad` + separable
-///    `ndarray.convolve2d` + Highway SIMD ufuncs (`multiply`, `subtract`,
-///    `divide`, `add`) to flatten skin/wall/fabric textures while preserving
-///    silhouette edges.
-/// 3. **Multi-channel RGB Sobel + XDoG** edge field via `ndarray.convolve2d`
-///    so both luminance AND isoluminant color boundaries are captured cleanly.
+/// 1. Gentle auto-contrast stretching (2nd..98th percentile luminance).
+/// 2. Sharp edge-preserving **guided filter** via `ndarray.pad` + separable
+///    `ndarray.convolve2d` + Highway SIMD ufuncs (flattens camera grain without
+///    melting faces, fingers, or clothing edges).
+/// 3. **Gaussian XDoG + Multi-channel RGB Sobel** `(gx, gy, mag)` via
+///    `ndarray.convolve2d` for crisp, faithful ink lines.
 /// 4. **Quantile-seeded opponent-color K-means** via `ndarray.argsort`,
-///    `ndarray.cdist`, and `ndarray.argmin` (immune to bright-glare / dark-
-///    shadow corner outliers that collapse standard farthest-point seeding).
-/// 5. **Edge-guided region wall splitting** + BFS label expansion back across
-///    edge walls + majority spatial cleanup + smart small-region merging tuned
-///    by [detail] (`0.0` simple .. `1.0` detailed).
-/// 6. Exact crack-edge contour tracing preserving **all loops (outer + inner
-///    holes)** -> Ramer-Douglas-Peucker simplification -> border-pinned Chaikin
-///    smoothing -> normalized `[0..1]` multi-loop polygons rendered with
-///    `PathFillType.evenOdd`.
+///    `ndarray.cdist`, and `ndarray.argmin`.
+/// 5. **Boundary-edge-weighted hierarchical merging**: merges adjacent color
+///    bands that have weak Sobel gradient along their shared seam (eliminating
+///    abstract topographic waves across smooth walls/floors/skin!) while
+///    preserving true object boundaries (hair, face, arms, clothes, apron).
+/// 6. Exact crack-edge contour tracing with all inner holes (`evenOdd`) +
+///    faithful RDP simplification.
+/// 7. **Canny-style directional Non-Maximum Suppression + hysteresis** edge
+///    tracing from the `ndarray` Sobel + XDoG field for recognizable eyes,
+///    nose, lips, hands, laces, and patterns!
 class NdarrayPhotoColoringEngine {
   const NdarrayPhotoColoringEngine();
 
@@ -126,14 +125,12 @@ class NdarrayPhotoColoringEngine {
     final d = detail.clamp(0.0, 1.0);
     final n = width * height;
 
-    // Run all tensor math inside a deterministic NDArray memory scope so C/Wasm
-    // buffers are freed immediately upon completion.
     final stage = np.NDArray.scope(() {
       final rRaw = Float32List(n);
       final gRaw = Float32List(n);
       final bRaw = Float32List(n);
 
-      // Compute 2nd..98th percentile luminance for gentle auto-contrast stretch.
+      // Gentle 2nd..98th percentile auto-contrast so dim indoor photos pop.
       final hist = Int32List(256);
       for (var i = 0; i < n; i++) {
         final o = i * 4;
@@ -162,7 +159,7 @@ class NdarrayPhotoColoringEngine {
         }
       }
       final lo = loBin / 255.0;
-      final span = math.max(0.22, (hiBin - loBin) / 255.0);
+      final span = math.max(0.24, (hiBin - loBin) / 255.0);
       final invSpan = 1.0 / span;
       const inv255 = 1.0 / 255.0;
 
@@ -195,47 +192,68 @@ class NdarrayPhotoColoringEngine {
         bArr * 0.114,
       );
 
-      // Edge-preserving guided filter (2 passes) for flat cartoon regions.
-      final filterRadius = d < 0.35 ? 5 : (d < 0.72 ? 4 : 3);
-      final eps = 0.022 - d * 0.013;
+      // Sharp edge-preserving guided filter (small radius so faces & clothing
+      // stay crisp instead of melting into abstract blobs!).
+      final rSmooth1 = _guidedFilter(lum0, rArr, 3, 0.016 - d * 0.008);
+      final gSmooth1 = _guidedFilter(lum0, gArr, 3, 0.016 - d * 0.008);
+      final bSmooth1 = _guidedFilter(lum0, bArr, 3, 0.016 - d * 0.008);
 
-      var rSmooth = _guidedFilter(lum0, rArr, filterRadius, eps);
-      var gSmooth = _guidedFilter(lum0, gArr, filterRadius, eps);
-      var bSmooth = _guidedFilter(lum0, bArr, filterRadius, eps);
-
-      final lum1 = np.add(
-        np.add(rSmooth * 0.299, gSmooth * 0.587),
-        bSmooth * 0.114,
+      final lumSmooth = np.add(
+        np.add(rSmooth1 * 0.299, gSmooth1 * 0.587),
+        bSmooth1 * 0.114,
       );
-      final r2 = math.max(2, filterRadius - 1);
-      rSmooth = _guidedFilter(lum1, rSmooth, r2, eps * 0.6);
-      gSmooth = _guidedFilter(lum1, gSmooth, r2, eps * 0.6);
-      bSmooth = _guidedFilter(lum1, bSmooth, r2, eps * 0.6);
 
-      // Multi-channel RGB Sobel gradient magnitude via ndarray.convolve2d so
-      // isoluminant color boundaries (e.g., red shirt vs green grass) also pop.
-      final sobelR = _sobelMagnitude(rSmooth);
-      final sobelG = _sobelMagnitude(gSmooth);
-      final sobelB = _sobelMagnitude(bSmooth);
-      final colorSobel = np.maximum(sobelR, np.maximum(sobelG, sobelB));
+      // Second gentle pass only for flat region segmentation (keeps edges sharp).
+      final rFlat = _guidedFilter(lumSmooth, rSmooth1, 2, 0.012 - d * 0.005);
+      final gFlat = _guidedFilter(lumSmooth, gSmooth1, 2, 0.012 - d * 0.005);
+      final bFlat = _guidedFilter(lumSmooth, bSmooth1, 2, 0.012 - d * 0.005);
 
-      // XDoG-style dark feature detector (eyes, eyebrows, smile, hair outlines).
-      final blurSmall = _boxMean(lum0, 1);
-      final blurLarge = _boxMean(lum0, 4);
-      final dogRaw = np.subtract(blurLarge, blurSmall);
+      // Multi-channel RGB Sobel gradients via ndarray.convolve2d (captures both
+      // luminance AND pure color boundaries like red apron vs dark floor).
+      final gxR = _convolveSame3x3(rSmooth1, _sobelX);
+      final gyR = _convolveSame3x3(rSmooth1, _sobelY);
+      final gxG = _convolveSame3x3(gSmooth1, _sobelX);
+      final gyG = _convolveSame3x3(gSmooth1, _sobelY);
+      final gxB = _convolveSame3x3(bSmooth1, _sobelX);
+      final gyB = _convolveSame3x3(bSmooth1, _sobelY);
+
+      final magR = _mag(gxR, gyR);
+      final magG = _mag(gxG, gyG);
+      final magB = _mag(gxB, gyB);
+      final colorSobel = np.maximum(magR, np.maximum(magG, magB));
+
+      // Luminance Sobel direction on lightly Gaussian-smoothed original luminance
+      // for crisp directional Non-Maximum Suppression (NMS) line art!
+      final gFine = _gaussianSeparable(lum0, _gauss3);
+      final gCoarse = _gaussianSeparable(_gaussianSeparable(lum0, _gauss5), _gauss5);
+      final gxLum = _convolveSame3x3(gFine, _sobelX);
+      final gyLum = _convolveSame3x3(gFine, _sobelY);
+      final lumSobel = _mag(gxLum, gyLum);
+
+      // XDoG dark-feature boost: positive where pixels are darker than local
+      // neighborhood (eyes, eyebrows, nostrils, lips, laces, belt buckle, tulips).
       final zeroArr = np.NDArray.zeros(const [1, 1], np.DType.float32);
-      final darkDog = np.maximum(dogRaw, zeroArr);
+      final darkDog = np.maximum(np.subtract(gCoarse * 0.992, gFine), zeroArr);
 
-      // Combined coloring-book edge field.
-      final combinedEdge = np.add(colorSobel * 0.85, darkDog * 2.3);
-      final edgeStrength = combinedEdge.toTypedData();
+      // Combined crisp ink strength for line-art tracing (extra weight on dark
+      // local features so both eyes, eyebrows, nostrils, and lips pop cleanly!).
+      final inkStrength = np.add(
+        np.maximum(colorSobel, lumSobel) * 0.80,
+        darkDog * 3.8,
+      );
+
       final sobelData = colorSobel.toTypedData();
+      final inkData = inkStrength.toTypedData();
+      final gxData = gxLum.toTypedData();
+      final gyData = gyLum.toTypedData();
 
-      // Extract smoothed RGB floats for quantile-seeded k-means & mean colors.
-      final rOut = rSmooth.toTypedData();
-      final gOut = gSmooth.toTypedData();
-      final bOut = bSmooth.toTypedData();
+      final rOut = rFlat.toTypedData();
+      final gOut = gFlat.toTypedData();
+      final bOut = bFlat.toTypedData();
 
+      // Build chroma-rich opponent-color feature matrix [N, 3] so shaded skin
+      // (lit cheek vs shaded chin) stays ONE unified face region instead of
+      // splitting along soft lighting gradients, while clothes/hair/apron pop!
       final features = Float32List(n * 3);
       final lumVals = Float32List(n);
       for (var i = 0; i < n; i++) {
@@ -244,9 +262,9 @@ class NdarrayPhotoColoringEngine {
         final b = bOut[i].clamp(0.0, 1.0);
         final l = 0.299 * r + 0.587 * g + 0.114 * b;
         lumVals[i] = l;
-        features[i * 3] = l * 1.35;
-        features[i * 3 + 1] = (r - g) * 1.05;
-        features[i * 3 + 2] = ((r + g) * 0.5 - b) * 0.95;
+        features[i * 3] = l * 0.90;
+        features[i * 3 + 1] = (r - g) * 1.70;
+        features[i * 3 + 2] = ((r + g) * 0.5 - b) * 1.45;
       }
 
       final k = (6 + (d * 4).round()).clamp(6, 10);
@@ -257,45 +275,45 @@ class NdarrayPhotoColoringEngine {
         rOut: rOut,
         gOut: gOut,
         bOut: bOut,
-        edgeStrength: edgeStrength,
         sobelData: sobelData,
+        inkData: inkData,
+        gxData: gxData,
+        gyData: gyData,
       );
     });
 
-    // Edge-guided wall splitting: wherever strong Sobel silhouette edges exist,
-    // break apart regions that happened to land in the same color cluster, then
-    // BFS-expand labels back across the 1px wall so every pixel stays closed.
-    final edgeSplitLabels = _applyEdgeWalls(
+    // Edge-guided splitting on strong silhouette edges + gentle 1-pass cleanup
+    // (avoiding heavy majority smoothing that melts corners & features).
+    final edgeSplit = _applyEdgeWalls(
       stage.labels,
       stage.sobelData,
       width,
       height,
       detail: d,
     );
+    var labels = _majoritySmooth(edgeSplit, width, height, passes: 1);
 
-    // Spatial majority filter to remove isolated speckles and smooth corners.
-    var labels = _majoritySmooth(edgeSplitLabels, width, height, passes: 2);
-
-    // Connected-component labeling + area/ribbon/color-aware region merging.
-    final minArea = (n * (0.0085 - d * 0.0063)).round().clamp(28, 420);
-    final maxRegions = (18 + (d * 42).round()).clamp(18, 60);
-    final merged = _segmentAndMerge(
+    // Boundary-edge-weighted hierarchical merging:
+    // Smooth lighting gradients on walls/floors have weak Sobel gradient along
+    // their seam -> automatically merged! Strong object boundaries stay crisp!
+    final minArea = (n * (0.0055 - d * 0.0038)).round().clamp(32, 480);
+    final maxRegions = (20 + (d * 40).round()).clamp(20, 60);
+    final merged = _segmentAndMergeByEdge(
       labels,
       stage.rOut,
       stage.gOut,
       stage.bOut,
+      stage.sobelData,
       width,
       height,
       minArea: minArea,
       maxRegions: maxRegions,
+      detail: d,
     );
 
-    // One gentle majority cleanup pass after merging so seams stay smooth.
-    labels = _majoritySmooth(merged.compGrid, width, height, passes: 1);
-
-    // Re-extract clean contiguous components after final majority pass.
+    // Re-extract clean contiguous components.
     final finalSeg = _extractComponents(
-      labels,
+      merged.compGrid,
       stage.rOut,
       stage.gOut,
       stage.bOut,
@@ -303,15 +321,17 @@ class NdarrayPhotoColoringEngine {
       height,
     );
 
-    // Sort largest-to-smallest (clean painter order + hit-test priority).
     finalSeg.components.sort((a, b) => b.area.compareTo(a.area));
 
-    final rdpEps = 1.50 - d * 0.45;
+    // Faithful RDP simplification (tight tolerance so silhouettes stay true to
+    // the photo instead of turning into abstract wiggly curves!).
+    final scaleNorm = width / 224.0;
+    final rdpEps = (1.10 - d * 0.35) * scaleNorm;
     final extractedRegions = <ExtractedRegion>[];
     var regionNum = 0;
 
     for (final comp in finalSeg.components) {
-      if (comp.area < 12) continue;
+      if (comp.area < 16) continue;
       final rawLoops = _traceAllLoops(
         finalSeg.grid,
         width,
@@ -323,14 +343,13 @@ class NdarrayPhotoColoringEngine {
       final encodedLoops = <List<double>>[];
       for (var li = 0; li < rawLoops.length; li++) {
         final loop = rawLoops[li];
-        if (li > 0 && loop.absArea < 9.0) continue;
+        if (li > 0 && loop.absArea < 12.0) continue;
 
         final simplified = _rdpClosed(loop.pts, rdpEps, width, height);
         if (simplified.length < 3) continue;
 
-        final smoothed = _chaikinClosed(simplified, width, height, iterations: 1);
         final flat = <double>[];
-        for (final p in smoothed) {
+        for (final p in simplified) {
           flat.add(_round4((p.$1 / width).clamp(0.0, 1.0)));
           flat.add(_round4((p.$2 / height).clamp(0.0, 1.0)));
         }
@@ -368,13 +387,15 @@ class NdarrayPhotoColoringEngine {
       );
     }
 
-    // Extract crisp interior feature strokes (eyes, smile, hair strands)
-    // away from region borders so we never double-ink outlines.
+    // Crisp Canny-NMS + hysteresis ink strokes (eyes, nose, lips, hands, laces,
+    // belt buckle, flower motifs) — this is what makes portraits unmistakable!
     final details = <ExtractedDetailLine>[];
     if (includeInnerLines) {
       details.addAll(
-        _extractInnerDetailLines(
-          stage.edgeStrength,
+        _extractCrispInkLines(
+          stage.inkData,
+          stage.gxData,
+          stage.gyData,
           finalSeg.grid,
           width,
           height,
@@ -404,11 +425,40 @@ class NdarrayPhotoColoringEngine {
     1, 2, 1,
   ];
 
-  np.NDArray<np.Float32> _sobelMagnitude(np.NDArray<np.Float32> channel) {
-    final gx = _convolveSame3x3(channel, _sobelX);
-    final gy = _convolveSame3x3(channel, _sobelY);
+  static final List<double> _gauss3 = [0.25, 0.5, 0.25];
+  static final List<double> _gauss5 = [0.0625, 0.25, 0.375, 0.25, 0.0625];
+
+  np.NDArray<np.Float32> _mag(
+    np.NDArray<np.Float32> gx,
+    np.NDArray<np.Float32> gy,
+  ) {
     final sq = np.add(np.multiply(gx, gx), np.multiply(gy, gy));
     return np.sqrt<np.Float32, np.Float32>(sq);
+  }
+
+  np.NDArray<np.Float32> _gaussianSeparable(
+    np.NDArray<np.Float32> input,
+    List<double> k1d,
+  ) {
+    final r = k1d.length ~/ 2;
+    final kVals = Float32List.fromList(k1d);
+    final kx = np.NDArray<np.Float32>.fromTypedData(
+      kVals,
+      [1, k1d.length],
+      np.DType.float32,
+    );
+    final ky = np.NDArray<np.Float32>.fromTypedData(
+      kVals,
+      [k1d.length, 1],
+      np.DType.float32,
+    );
+    final padded = np.pad(
+      input,
+      np.PadWidth.all(r),
+      mode: np.PadMode.edge,
+    );
+    final hPass = np.convolve2d(padded, kx, mode: np.ConvMode.valid);
+    return np.convolve2d(hPass, ky, mode: np.ConvMode.valid);
   }
 
   np.NDArray<np.Float32> _convolveSame3x3(
@@ -476,11 +526,6 @@ class NdarrayPhotoColoringEngine {
 
   /// Quantile-seeded deterministic k-means powered by `ndarray.argsort`,
   /// `ndarray.cdist`, and `ndarray.argmin`.
-  ///
-  /// Seeding along evenly spaced quantiles (8%..92% of the luminance-sorted
-  /// population, with chroma spread inside each quantile bucket) guarantees
-  /// every cluster starts inside a dense, meaningful part of the photo and
-  /// NEVER collapses onto bright glare or dark corner outliers!
   Int32List _kmeansQuantizeBalanced(
     Float32List features,
     Float32List lumVals,
@@ -501,7 +546,6 @@ class NdarrayPhotoColoringEngine {
       sampleLum[s] = lumVals[px];
     }
 
-    // Sort subsample by luminance using ndarray.argsort (Highway SIMD vqsort!).
     final lumArr = np.NDArray<np.Float32>.fromTypedData(
       sampleLum,
       [sampleCount],
@@ -509,13 +553,11 @@ class NdarrayPhotoColoringEngine {
     );
     final sortedOrder = np.argsort(lumArr).toTypedData();
 
-    // Pick K quantile-balanced centroids between 6% and 94% of the distribution.
-    // Within each quantile slice, average a small local neighborhood so a single
-    // noisy pixel can never hijack a centroid.
     final centroidsBuf = Float32List(k * 3);
     for (var c = 0; c < k; c++) {
       final frac = 0.06 + (0.88 * (c + 0.5) / k);
-      final centerRank = (frac * (sampleCount - 1)).round().clamp(0, sampleCount - 1);
+      final centerRank =
+          (frac * (sampleCount - 1)).round().clamp(0, sampleCount - 1);
       final halfWin = math.max(2, sampleCount ~/ (k * 8));
       final loR = math.max(0, centerRank - halfWin);
       final hiR = math.min(sampleCount - 1, centerRank + halfWin);
@@ -534,8 +576,6 @@ class NdarrayPhotoColoringEngine {
       centroidsBuf[c * 3 + 2] = s2 / cnt;
     }
 
-    // Reserve the last 2 centroids for the strongest chroma-distinct tones
-    // (e.g., pink dress, green grass, blue sky) if the photo is colorful.
     if (k >= 6) {
       var bestWarmIdx = -1;
       var bestWarmVal = 0.14;
@@ -622,7 +662,6 @@ class NdarrayPhotoColoringEngine {
       if (maxShift < 1e-3) break;
     }
 
-    // Final full-resolution assignment using ndarray.cdist + argmin.
     final allArr = np.NDArray<np.Float32>.fromTypedData(
       features,
       [n, 3],
@@ -646,10 +685,6 @@ class NdarrayPhotoColoringEngine {
     return labels;
   }
 
-  /// Uses strong Sobel silhouette edges as region dividers: breaks apart
-  /// same-cluster regions separated by a real silhouette edge (e.g., face vs
-  /// similar-tone background), then BFS-fills wall pixels back from adjacent
-  /// regions so zero gaps remain.
   Int32List _applyEdgeWalls(
     Int32List colorLabels,
     Float32List sobel,
@@ -667,9 +702,8 @@ class NdarrayPhotoColoringEngine {
     }
     final mean = sum / n;
     final std = math.sqrt(math.max(0.0, sumSq / n - mean * mean));
-    final wallThresh = math.max(0.28, mean + std * (1.45 - detail * 0.45));
+    final wallThresh = math.max(0.32, mean + std * (1.35 - detail * 0.40));
 
-    // Mark strong silhouette edge pixels as temporary barriers.
     final isWall = Uint8List(n);
     var wallCount = 0;
     for (var y = 1; y < h - 1; y++) {
@@ -683,12 +717,10 @@ class NdarrayPhotoColoringEngine {
       }
     }
 
-    // If image is nearly uniform or edge walls cover too much, skip splitting.
     if (wallCount < 20 || wallCount > n * 0.35) {
       return colorLabels;
     }
 
-    // Connected components on non-wall pixels respecting colorLabels.
     final out = Int32List(n)..fillRange(0, n, -1);
     final queue = Int32List(n);
     var nextComp = 0;
@@ -738,8 +770,6 @@ class NdarrayPhotoColoringEngine {
 
     if (nextComp == 0) return colorLabels;
 
-    // Multi-source BFS: expand non-wall component IDs back into the 1-2px
-    // edge walls so every pixel belongs to its closest bounded region.
     var qh = 0;
     var qt = 0;
     for (var y = 0; y < h; y++) {
@@ -835,15 +865,21 @@ class NdarrayPhotoColoringEngine {
     return cur;
   }
 
-  ({Int32List compGrid, List<_ComponentInfo> components}) _segmentAndMerge(
+  /// Boundary-edge-weighted hierarchical region merging:
+  /// Eliminates fake topographic contours across smooth lighting gradients
+  /// (walls, floors, cheeks) by merging adjacent regions whose shared border
+  /// has weak Sobel edge strength, while keeping sharp real-object edges!
+  ({Int32List compGrid, List<_ComponentInfo> components}) _segmentAndMergeByEdge(
     Int32List labels,
     Float32List rOut,
     Float32List gOut,
     Float32List bOut,
+    Float32List sobel,
     int w,
     int h, {
     required int minArea,
     required int maxRegions,
+    required double detail,
   }) {
     final seg = _extractComponents(labels, rOut, gOut, bOut, w, h);
     final grid = seg.grid;
@@ -860,7 +896,8 @@ class NdarrayPhotoColoringEngine {
     final sumG = Float64List(numComps);
     final sumB = Float64List(numComps);
     final active = List<bool>.filled(numComps, true);
-    final adj = List<Map<int, int>>.generate(numComps, (_) => {});
+    final adjLen = List<Map<int, int>>.generate(numComps, (_) => {});
+    final adjEdge = List<Map<int, double>>.generate(numComps, (_) => {});
 
     for (var i = 0; i < numComps; i++) {
       parent[i] = i;
@@ -887,25 +924,32 @@ class NdarrayPhotoColoringEngine {
     for (var y = 0; y < h; y++) {
       final row = y * w;
       for (var x = 0; x < w; x++) {
-        final a = grid[row + x];
+        final idx = row + x;
+        final a = grid[idx];
         if (x == 0 || x == w - 1) perimeter[a]++;
         if (y == 0 || y == h - 1) perimeter[a]++;
         if (x + 1 < w) {
-          final b = grid[row + x + 1];
+          final b = grid[idx + 1];
           if (a != b) {
+            final e = math.max(sobel[idx], sobel[idx + 1]);
             perimeter[a]++;
             perimeter[b]++;
-            adj[a][b] = (adj[a][b] ?? 0) + 1;
-            adj[b][a] = (adj[b][a] ?? 0) + 1;
+            adjLen[a][b] = (adjLen[a][b] ?? 0) + 1;
+            adjLen[b][a] = (adjLen[b][a] ?? 0) + 1;
+            adjEdge[a][b] = (adjEdge[a][b] ?? 0.0) + e;
+            adjEdge[b][a] = (adjEdge[b][a] ?? 0.0) + e;
           }
         }
         if (y + 1 < h) {
-          final b = grid[row + w + x];
+          final b = grid[idx + w];
           if (a != b) {
+            final e = math.max(sobel[idx], sobel[idx + w]);
             perimeter[a]++;
             perimeter[b]++;
-            adj[a][b] = (adj[a][b] ?? 0) + 1;
-            adj[b][a] = (adj[b][a] ?? 0) + 1;
+            adjLen[a][b] = (adjLen[a][b] ?? 0) + 1;
+            adjLen[b][a] = (adjLen[b][a] ?? 0) + 1;
+            adjEdge[a][b] = (adjEdge[a][b] ?? 0.0) + e;
+            adjEdge[b][a] = (adjEdge[b][a] ?? 0.0) + e;
           }
         }
       }
@@ -917,7 +961,7 @@ class NdarrayPhotoColoringEngine {
       small = find(small);
       target = find(target);
       if (small == target) return;
-      final shared = adj[target][small] ?? 0;
+      final shared = adjLen[target][small] ?? 0;
       parent[small] = target;
       active[small] = false;
       activeCount--;
@@ -930,15 +974,22 @@ class NdarrayPhotoColoringEngine {
       sumG[target] += sumG[small];
       sumB[target] += sumB[small];
 
-      adj[target].remove(small);
-      for (final entry in adj[small].entries) {
+      adjLen[target].remove(small);
+      adjEdge[target].remove(small);
+      for (final entry in adjLen[small].entries) {
         final nb = find(entry.key);
         if (nb == target || !active[nb]) continue;
-        adj[target][nb] = (adj[target][nb] ?? 0) + entry.value;
-        adj[nb].remove(small);
-        adj[nb][target] = (adj[nb][target] ?? 0) + entry.value;
+        final len = entry.value;
+        final edgeSum = adjEdge[small][entry.key] ?? 0.0;
+        adjLen[target][nb] = (adjLen[target][nb] ?? 0) + len;
+        adjEdge[target][nb] = (adjEdge[target][nb] ?? 0.0) + edgeSum;
+        adjLen[nb].remove(small);
+        adjEdge[nb].remove(small);
+        adjLen[nb][target] = (adjLen[nb][target] ?? 0) + len;
+        adjEdge[nb][target] = (adjEdge[nb][target] ?? 0.0) + edgeSum;
       }
-      adj[small].clear();
+      adjLen[small].clear();
+      adjEdge[small].clear();
     }
 
     double colorDist(int a, int b) {
@@ -948,15 +999,24 @@ class NdarrayPhotoColoringEngine {
       return math.sqrt(dr * dr + dg * dg + db * db);
     }
 
+    double boundaryStrength(int a, int b) {
+      final len = adjLen[a][b] ?? 1;
+      final eSum = adjEdge[a][b] ?? 0.0;
+      return eSum / math.max(1, len);
+    }
+
     int? bestNeighbor(int id) {
       int? best;
       var bestCost = double.infinity;
-      for (final entry in adj[id].entries) {
+      for (final entry in adjLen[id].entries) {
         final nb = find(entry.key);
         if (nb == id || !active[nb]) continue;
         final border = entry.value;
         final cDist = colorDist(id, nb);
-        final cost = (cDist + 0.04) / (1.0 + 0.08 * math.sqrt(border));
+        final bEdge = boundaryStrength(id, nb);
+        // Strongly prefer merging across WEAK Sobel edges + similar color!
+        final cost = (bEdge * 1.4 + cDist * 0.7 + 0.03) /
+            (1.0 + 0.05 * math.sqrt(border));
         if (cost < bestCost) {
           bestCost = cost;
           best = nb;
@@ -965,25 +1025,61 @@ class NdarrayPhotoColoringEngine {
       return best;
     }
 
-    // Pass 1: merge tiny speckles and ultra-thin 1px noise ribbons smallest-first.
+    // Pass 1: Merge tiny speckles & 1px noise ribbons first.
     final order = List<int>.generate(numComps, (i) => i)
       ..sort((a, b) => area[a].compareTo(area[b]));
     for (final rawId in order) {
-      if (activeCount <= 6) break;
+      if (activeCount <= 8) break;
       final id = find(rawId);
       if (!active[id]) continue;
       final avgThickness = area[id] / math.max(1, perimeter[id]);
       final isTiny = area[id] < minArea;
-      final isThinRibbon = avgThickness < 1.45 && area[id] < (w * h * 0.025);
+      final isThinRibbon = avgThickness < 1.35 && area[id] < (w * h * 0.02);
       if (!isTiny && !isThinRibbon) continue;
       final nb = bestNeighbor(id);
-      if (nb != null) {
-        mergeInto(id, nb);
+      if (nb != null) mergeInto(id, nb);
+    }
+
+    // Pass 2: Merge smooth-gradient fake boundaries (walls, floors, soft cheek
+    // shading) where mean boundary Sobel strength is weak AND colors are close.
+    final weakEdgeThresh = 0.30 - detail * 0.10;
+    var mergedAny = true;
+    while (mergedAny && activeCount > 8) {
+      mergedAny = false;
+      var pickA = -1;
+      var pickB = -1;
+      var bestRatio = 1.0;
+      for (var i = 0; i < numComps; i++) {
+        if (!active[i]) continue;
+        for (final entry in adjLen[i].entries) {
+          final nb = find(entry.key);
+          if (nb <= i || !active[nb]) continue;
+          final bEdge = boundaryStrength(i, nb);
+          final cDist = colorDist(i, nb);
+          // Very similar colors (e.g., lit cheek vs shaded cheek) tolerate a
+          // slightly higher soft-shadow gradient before staying split.
+          final limit = cDist < 0.22 ? weakEdgeThresh * 1.25 : weakEdgeThresh;
+          if (bEdge < limit && cDist < 0.34) {
+            final ratio = bEdge / limit;
+            if (ratio < bestRatio) {
+              bestRatio = ratio;
+              pickA = i;
+              pickB = nb;
+            }
+          }
+        }
+      }
+      if (pickA != -1 && pickB != -1) {
+        if (area[pickA] < area[pickB]) {
+          mergeInto(pickA, pickB);
+        } else {
+          mergeInto(pickB, pickA);
+        }
+        mergedAny = true;
       }
     }
 
-    // Pass 2: if still above maxRegions, iteratively merge the lowest-cost
-    // small region until we reach a clean kid-friendly region count.
+    // Pass 3: Cap total region count by merging weakest-edge/smallest pairs.
     while (activeCount > maxRegions) {
       var pick = -1;
       var pickNb = -1;
@@ -992,7 +1088,8 @@ class NdarrayPhotoColoringEngine {
         if (!active[i]) continue;
         final nb = bestNeighbor(i);
         if (nb == null) continue;
-        final score = math.sqrt(area[i]) * (colorDist(i, nb) + 0.05);
+        final bEdge = boundaryStrength(i, nb);
+        final score = math.sqrt(area[i]) * (bEdge * 1.4 + colorDist(i, nb) + 0.04);
         if (score < bestScore) {
           bestScore = score;
           pick = i;
@@ -1090,9 +1187,7 @@ class NdarrayPhotoColoringEngine {
     return (grid: compGrid, components: components);
   }
 
-  /// Exact crack-edge boundary tracing on the `(w+1) x (h+1)` vertex lattice.
-  /// Returns ALL closed loops (outer boundary + every inner hole) sorted by
-  /// descending absolute area so loop 0 is the outer boundary.
+  /// Exact crack-edge boundary tracing preserving ALL closed loops (outer + holes).
   List<({double absArea, List<(double, double)> pts})> _traceAllLoops(
     Int32List grid,
     int w,
@@ -1112,18 +1207,14 @@ class NdarrayPhotoColoringEngine {
       final row = y * w;
       for (var x = 0; x < w; x++) {
         if (grid[row + x] != regionId) continue;
-        if (y == 0 || grid[row - w + x] != regionId) {
-          addEdge(x, y, x + 1, y);
-        }
+        if (y == 0 || grid[row - w + x] != regionId) addEdge(x, y, x + 1, y);
         if (x + 1 == w || grid[row + x + 1] != regionId) {
           addEdge(x + 1, y, x + 1, y + 1);
         }
         if (y + 1 == h || grid[row + w + x] != regionId) {
           addEdge(x + 1, y + 1, x, y + 1);
         }
-        if (x == 0 || grid[row + x - 1] != regionId) {
-          addEdge(x, y + 1, x, y);
-        }
+        if (x == 0 || grid[row + x - 1] != regionId) addEdge(x, y + 1, x, y);
       }
     }
 
@@ -1200,9 +1291,7 @@ class NdarrayPhotoColoringEngine {
       final cross =
           (cur.$1 - prev.$1) * (next.$2 - cur.$2) -
           (cur.$2 - prev.$2) * (next.$1 - cur.$1);
-      if (cross.abs() > 1e-6) {
-        out.add(cur);
-      }
+      if (cross.abs() > 1e-6) out.add(cur);
     }
     return out.length >= 3 ? out : pts;
   }
@@ -1216,13 +1305,6 @@ class NdarrayPhotoColoringEngine {
       sum += a.$1 * b.$2 - b.$1 * a.$2;
     }
     return sum * 0.5;
-  }
-
-  bool _isBorderPoint((double, double) p, int w, int h) {
-    return p.$1 <= 0.001 ||
-        p.$1 >= w - 0.001 ||
-        p.$2 <= 0.001 ||
-        p.$2 >= h - 0.001;
   }
 
   bool _isCornerPoint((double, double) p, int w, int h) {
@@ -1320,41 +1402,15 @@ class NdarrayPhotoColoringEngine {
     return math.sqrt(fx * fx + fy * fy);
   }
 
-  /// Corner-cutting Chaikin smoothing that keeps canvas-border edges crisp.
-  List<(double, double)> _chaikinClosed(
-    List<(double, double)> pts,
-    int w,
-    int h, {
-    required int iterations,
-  }) {
-    var cur = pts;
-    for (var it = 0; it < iterations; it++) {
-      if (cur.length < 3 || cur.length > 260) break;
-      final next = <(double, double)>[];
-      final n = cur.length;
-      for (var i = 0; i < n; i++) {
-        final a = cur[i];
-        final b = cur[(i + 1) % n];
-        if (_isBorderPoint(a, w, h) && _isBorderPoint(b, w, h)) {
-          next.add(a);
-          continue;
-        }
-        if (_isCornerPoint(a, w, h)) {
-          next.add(a);
-        }
-        next.add((a.$1 * 0.75 + b.$1 * 0.25, a.$2 * 0.75 + b.$2 * 0.25));
-        next.add((a.$1 * 0.25 + b.$1 * 0.75, a.$2 * 0.25 + b.$2 * 0.75));
-      }
-      cur = next;
-    }
-    return cur;
-  }
-
-  /// Extracts clean interior feature strokes (eyes, nose, smile, patterns)
-  /// from the `ndarray` Sobel+XDoG edge strength field while ignoring region
-  /// boundary pixels so outlines aren't duplicated.
-  List<ExtractedDetailLine> _extractInnerDetailLines(
-    Float32List edgeStrength,
+  /// Canny-style directional Non-Maximum Suppression + dual-threshold
+  /// hysteresis tracing on the `ndarray` Sobel + XDoG ink field.
+  ///
+  /// Produces crisp, faithful 1px-thin coloring-book lines for eyes, eyebrows,
+  /// nose, lips, hands, hair strands, corset laces, belt buckles, and motifs!
+  List<ExtractedDetailLine> _extractCrispInkLines(
+    Float32List ink,
+    Float32List gx,
+    Float32List gy,
     Int32List compGrid,
     int w,
     int h, {
@@ -1364,52 +1420,68 @@ class NdarrayPhotoColoringEngine {
     var sum = 0.0;
     var sumSq = 0.0;
     for (var i = 0; i < n; i++) {
-      final v = edgeStrength[i];
+      final v = ink[i];
       sum += v;
       sumSq += v * v;
     }
     final mean = sum / n;
     final std = math.sqrt(math.max(0.0, sumSq / n - mean * mean));
-    final thresh = math.max(0.20, mean + std * (1.55 - detail * 0.45));
 
-    final nearBorder = Uint8List(n);
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        final idx = y * w + x;
-        final c = compGrid[idx];
-        var isEdge = x <= 2 || x >= w - 3 || y <= 2 || y >= h - 3;
-        if (!isEdge) {
-          for (var dy = -2; dy <= 2 && !isEdge; dy++) {
-            final row = (y + dy) * w;
-            for (var dx = -2; dx <= 2; dx++) {
-              if (compGrid[row + x + dx] != c) {
-                isEdge = true;
-                break;
-              }
-            }
-          }
-        }
-        if (isEdge) nearBorder[idx] = 1;
-      }
-    }
+    final highThresh = math.max(0.20, mean + std * (1.05 - detail * 0.42));
+    final lowThresh = highThresh * 0.48;
 
-    final activeEdge = Uint8List(n);
+    // 1. Directional Non-Maximum Suppression along quantized 4-sector gradient.
+    final nms = Float32List(n);
     for (var y = 2; y < h - 2; y++) {
+      final row = y * w;
       for (var x = 2; x < w - 2; x++) {
-        final idx = y * w + x;
-        if (nearBorder[idx] != 0) continue;
-        final v = edgeStrength[idx];
-        if (v < thresh) continue;
-        final maxH = v >= edgeStrength[idx - 1] && v >= edgeStrength[idx + 1];
-        final maxV = v >= edgeStrength[idx - w] && v >= edgeStrength[idx + w];
-        if (maxH || maxV) {
-          activeEdge[idx] = 1;
+        final idx = row + x;
+        final v = ink[idx];
+        if (v < lowThresh) continue;
+
+        final ax = gx[idx].abs();
+        final ay = gy[idx].abs();
+        double n1;
+        double n2;
+        if (ax > ay * 2.414) {
+          // Horizontal gradient -> vertical edge -> compare left & right
+          n1 = ink[idx - 1];
+          n2 = ink[idx + 1];
+        } else if (ay > ax * 2.414) {
+          // Vertical gradient -> horizontal edge -> compare up & down
+          n1 = ink[idx - w];
+          n2 = ink[idx + w];
+        } else if ((gx[idx] >= 0) == (gy[idx] >= 0)) {
+          // 45° diagonal
+          n1 = ink[idx - w - 1];
+          n2 = ink[idx + w + 1];
+        } else {
+          // 135° diagonal
+          n1 = ink[idx - w + 1];
+          n2 = ink[idx + w - 1];
+        }
+        if (v >= n1 && v >= n2) {
+          nms[idx] = v;
         }
       }
     }
 
-    final visited = Uint8List(n);
-    final chains = <(double score, List<(double, double)> pts)>[];
+    // 2. Hysteresis BFS: keep weak NMS ridge pixels connected to strong seeds.
+    final strong = Uint8List(n);
+    final queue = Int32List(n);
+    var qh = 0;
+    var qt = 0;
+
+    for (var y = 2; y < h - 2; y++) {
+      final row = y * w;
+      for (var x = 2; x < w - 2; x++) {
+        final idx = row + x;
+        if (nms[idx] >= highThresh) {
+          strong[idx] = 1;
+          queue[qt++] = idx;
+        }
+      }
+    }
 
     const dirs = [
       (1, 0),
@@ -1422,71 +1494,116 @@ class NdarrayPhotoColoringEngine {
       (1, -1),
     ];
 
+    while (qh < qt) {
+      final idx = queue[qh++];
+      final cx = idx % w;
+      final cy = idx ~/ w;
+      for (final (dx, dy) in dirs) {
+        final nx = cx + dx;
+        final ny = cy + dy;
+        if (nx < 2 || nx >= w - 2 || ny < 2 || ny >= h - 2) continue;
+        final nb = ny * w + nx;
+        if (strong[nb] == 0 && nms[nb] >= lowThresh) {
+          strong[nb] = 1;
+          queue[qt++] = nb;
+        }
+      }
+    }
+
+    // Suppress ONLY exact 1px region-boundary overlap so we keep crisp eyes,
+    // lashes, laces, and motifs while avoiding double-thick region edges.
+    final onRegionBorder = Uint8List(n);
+    for (var y = 1; y < h - 1; y++) {
+      final row = y * w;
+      for (var x = 1; x < w - 1; x++) {
+        final idx = row + x;
+        final c = compGrid[idx];
+        if (compGrid[idx - 1] != c ||
+            compGrid[idx + 1] != c ||
+            compGrid[idx - w] != c ||
+            compGrid[idx + w] != c) {
+          onRegionBorder[idx] = 1;
+        }
+      }
+    }
+
+    // 3. Trace clean 8-connected ink chains (extending from both ends!).
+    final visited = Uint8List(n);
+    final chains = <(double score, List<(double, double)> pts)>[];
+
     for (var y = 2; y < h - 2; y++) {
       for (var x = 2; x < w - 2; x++) {
         final start = y * w + x;
-        if (activeEdge[start] == 0 || visited[start] != 0) continue;
-
-        final chain = <(double, double)>[(x + 0.5, y + 0.5)];
-        visited[start] = 1;
-        var score = edgeStrength[start];
-
-        var cx = x;
-        var cy = y;
-        while (chain.length < 90) {
-          var bestIdx = -1;
-          var bestVal = -1.0;
-          var bx = cx;
-          var by = cy;
-          for (final (dx, dy) in dirs) {
-            final nx = cx + dx;
-            final ny = cy + dy;
-            if (nx < 2 || nx >= w - 2 || ny < 2 || ny >= h - 2) continue;
-            final nIdx = ny * w + nx;
-            if (activeEdge[nIdx] != 0 && visited[nIdx] == 0) {
-              final val = edgeStrength[nIdx];
-              if (val > bestVal) {
-                bestVal = val;
-                bestIdx = nIdx;
-                bx = nx;
-                by = ny;
-              }
-            }
-          }
-          if (bestIdx == -1) break;
-          visited[bestIdx] = 1;
-          for (final (dx, dy) in dirs) {
-            final sx = cx + dx;
-            final sy = cy + dy;
-            if (sx == bx && sy == by) continue;
-            final sIdx = sy * w + sx;
-            if (activeEdge[sIdx] != 0) visited[sIdx] = 1;
-          }
-          cx = bx;
-          cy = by;
-          score += bestVal;
-          chain.add((cx + 0.5, cy + 0.5));
+        if (strong[start] == 0 || visited[start] != 0 || onRegionBorder[start] != 0) {
+          continue;
         }
 
-        if (chain.length >= 5) {
-          chains.add((score, chain));
+        visited[start] = 1;
+        final forward = <(double, double)>[(x + 0.5, y + 0.5)];
+        var score = nms[start];
+
+        void walkFrom(int sx, int sy, List<(double, double)> outList) {
+          var cx = sx;
+          var cy = sy;
+          while (outList.length < 110) {
+            var bestIdx = -1;
+            var bestVal = -1.0;
+            var bx = cx;
+            var by = cy;
+            for (final (dx, dy) in dirs) {
+              final nx = cx + dx;
+              final ny = cy + dy;
+              if (nx < 2 || nx >= w - 2 || ny < 2 || ny >= h - 2) continue;
+              final nIdx = ny * w + nx;
+              if (strong[nIdx] != 0 &&
+                  visited[nIdx] == 0 &&
+                  onRegionBorder[nIdx] == 0) {
+                final val = nms[nIdx];
+                if (val > bestVal) {
+                  bestVal = val;
+                  bestIdx = nIdx;
+                  bx = nx;
+                  by = ny;
+                }
+              }
+            }
+            if (bestIdx == -1) break;
+            visited[bestIdx] = 1;
+            cx = bx;
+            cy = by;
+            score += bestVal;
+            outList.add((cx + 0.5, cy + 0.5));
+          }
+        }
+
+        walkFrom(x, y, forward);
+        final backward = <(double, double)>[];
+        walkFrom(x, y, backward);
+
+        final full = <(double, double)>[
+          ...backward.reversed,
+          ...forward,
+        ];
+        if (full.length >= 4) {
+          chains.add((score, full));
         }
       }
     }
 
     chains.sort((a, b) => b.$1.compareTo(a.$1));
-    final maxLines = (18 + (detail * 32).round()).clamp(18, 50);
+    final maxLines = (75 + (detail * 85).round()).clamp(75, 160);
+    final rdpEps = 0.85 * (w / 224.0);
     final result = <ExtractedDetailLine>[];
 
     for (final (_, rawChain) in chains.take(maxLines)) {
-      final simp = _rdpOpen(rawChain, 1.30, w, h);
+      final simp = _rdpOpen(rawChain, rdpEps, w, h);
       if (simp.length < 2) continue;
       final flat = <double>[];
       for (final p in simp) {
         flat.add(_round4((p.$1 / w).clamp(0.0, 1.0)));
         flat.add(_round4((p.$2 / h).clamp(0.0, 1.0)));
       }
-      result.add(ExtractedDetailLine(points: flat, strokeWidth: 1.7));
+      result.add(ExtractedDetailLine(points: flat, strokeWidth: 1.55));
     }
 
     return result;
