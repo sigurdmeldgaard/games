@@ -396,7 +396,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      '100% privat & offline • drevet af ndarray Wasm',
+                      '100% privat & offline — billeder bliver på din enhed',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -619,9 +619,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                       const _SectionLabel('Prinsesse-stil'),
                       if (_trace != null)
                         Text(
-                          _trace!.engine == 'ndarray-wasm'
-                              ? '⚡ ndarray • ${_trace!.regions.length} felter'
-                              : '${_trace!.regions.length} felter',
+                          '${_trace!.regions.length} felter',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
