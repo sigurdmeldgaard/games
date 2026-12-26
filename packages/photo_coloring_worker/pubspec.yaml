@@ -1,0 +1,13 @@
+name: photo_coloring_worker
+description: "Offline ndarray-powered photo-to-coloring-page engine & Wasm Web Worker for SpilleKassen."
+publish_to: 'none'
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  ndarray: ^0.4.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

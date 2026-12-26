@@ -1,9 +1,14 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:playbox/core/storage.dart';
 import 'package:playbox/games/princess_coloring/coloring_models.dart';
 import 'package:playbox/games/princess_coloring/coloring_templates.dart';
+import 'package:playbox/games/princess_coloring/custom_photo_template.dart';
+import 'package:playbox/games/princess_coloring/photo_studio_sheet.dart';
+import 'package:playbox/games/princess_coloring/photo_worker_bridge.dart';
 import 'package:playbox/games/princess_coloring/princess_coloring_game.dart';
 
 void main() {
@@ -232,6 +237,167 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('zoom_reset_btn')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('zoom_reset_btn')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Custom Photo Coloring & Princessification', () {
+    CapturedPhoto syntheticPhoto() {
+      const s = 64;
+      final rgba = Uint8List(s * s * 4);
+      for (var y = 0; y < s; y++) {
+        for (var x = 0; x < s; x++) {
+          final idx = (y * s + x) * 4;
+          final isCenter = (x - 32) * (x - 32) + (y - 32) * (y - 32) < 18 * 18;
+          rgba[idx] = isCenter ? 245 : 140;
+          rgba[idx + 1] = isCenter ? 200 : 190;
+          rgba[idx + 2] = isCenter ? 175 : 240;
+          rgba[idx + 3] = 255;
+        }
+      }
+      return CapturedPhoto(
+        rgba: rgba,
+        width: s,
+        height: s,
+        suggestedTitle: 'Test-Prinsesse',
+      );
+    }
+
+    test('CustomPhotoTemplateSpec serializes, restores, and hydrates all props & frames', () {
+      for (final frame in PrincessFrameStyle.values) {
+        final spec = CustomPhotoTemplateSpec(
+          id: 'foto_test_${frame.name}',
+          title: 'Prinsesse ${frame.label}',
+          emoji: '👑',
+          regions: const [
+            PhotoPolygonRegion(
+              id: 'photo_r_0',
+              points: [0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9],
+              pixelArea: 4000,
+            ),
+            PhotoPolygonRegion(
+              id: 'photo_r_1',
+              points: [0.35, 0.35, 0.65, 0.35, 0.65, 0.65, 0.35, 0.65],
+              pixelArea: 1200,
+            ),
+          ],
+          details: const [
+            PhotoDetailStroke(points: [0.42, 0.45, 0.48, 0.45]),
+          ],
+          props: [
+            for (var i = 0; i < PrincessPropKind.values.length; i++)
+              PrincessProp(
+                id: 'prop_$i',
+                kind: PrincessPropKind.values[i],
+                cx: 0.5,
+                cy: 0.25,
+                scale: 1.0,
+              ),
+          ],
+          frame: frame,
+          createdAtMs: 123456,
+        );
+
+        final restored = CustomPhotoTemplateSpec.fromJson(spec.toJson());
+        expect(restored, isNotNull);
+        expect(restored!.title, spec.title);
+        expect(restored.frame, frame);
+        expect(restored.props.length, PrincessPropKind.values.length);
+
+        final tpl = restored.toColoringPageTemplate();
+        expect(tpl.category, CustomPhotoStore.categoryName);
+        expect(tpl.regions.length, greaterThan(15));
+        for (final r in tpl.regions) {
+          final b = r.pathBuilder(const Size(400, 400)).getBounds();
+          expect(b.width > 0 && b.height > 0, isTrue, reason: 'Bad region ${r.id}');
+        }
+      }
+    });
+
+    test('CustomPhotoStore persists and deletes custom templates cleanly', () {
+      CustomPhotoStore.saveAll(const []);
+      final spec = CustomPhotoTemplateSpec(
+        id: 'foto_store_1',
+        title: 'Min Kat',
+        emoji: '🦄',
+        regions: const [
+          PhotoPolygonRegion(
+            id: 'photo_r_0',
+            points: [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0],
+            pixelArea: 4096,
+          ),
+        ],
+        details: const [],
+        props: CustomPhotoTemplateSpec.defaultPropsForTheme(PrincessTheme.unicorn),
+        frame: PrincessFrameStyle.castleArch,
+        createdAtMs: 1,
+      );
+
+      final afterAdd = CustomPhotoStore.addAndPersist(spec);
+      expect(afterAdd.length, 1);
+      expect(CustomPhotoStore.loadAll().first.id, 'foto_store_1');
+
+      final afterDelete = CustomPhotoStore.deleteAndPersist('foto_store_1');
+      expect(afterDelete, isEmpty);
+      expect(CustomPhotoStore.loadAll(), isEmpty);
+    });
+
+    testWidgets(
+      'PhotoColoringStudioPage traces photo, switches princess themes/props, and saves spec',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(900, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        CustomPhotoTemplateSpec? saved;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  saved = await Navigator.of(context)
+                      .push<CustomPhotoTemplateSpec>(
+                    MaterialPageRoute(
+                      builder: (_) => PhotoColoringStudioPage(
+                        initialPhoto: syntheticPhoto(),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('photo_preview_canvas')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Switch through themes and add a magic wand prop
+        await tester.tap(find.byKey(const ValueKey('theme_fairy')));
+        await tester.pumpAndSettle();
+        final wandFinder = find.byKey(const ValueKey('add_prop_magicWand'));
+        await tester.ensureVisible(wandFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(wandFinder);
+        await tester.pumpAndSettle();
+
+        // Drag selected prop on the preview canvas
+        final previewCenter =
+            tester.getCenter(find.byKey(const ValueKey('photo_preview_canvas')));
+        await tester.dragFrom(previewCenter, const Offset(20, -15));
+        await tester.pumpAndSettle();
+
+        // Save template
+        await tester.tap(find.byKey(const ValueKey('save_photo_template_btn')));
+        await tester.pumpAndSettle();
+
+        expect(saved, isNotNull);
+        expect(saved!.regions, isNotEmpty);
+        expect(saved!.props.any((p) => p.kind == PrincessPropKind.magicWand), isTrue);
         expect(tester.takeException(), isNull);
       },
     );

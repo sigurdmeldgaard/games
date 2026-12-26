@@ -10,6 +10,8 @@ import '../../core/storage.dart';
 import '../../core/widgets/game_scaffold.dart';
 import 'coloring_models.dart';
 import 'coloring_templates.dart';
+import 'custom_photo_template.dart';
+import 'photo_studio_sheet.dart';
 
 class PrincessColoringGame extends StatefulWidget {
   const PrincessColoringGame({super.key});
@@ -111,6 +113,8 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   final TransformationController _transformController =
       TransformationController();
   final Map<String, ColoringPageArtwork> _artworkByPage = {};
+  List<CustomPhotoTemplateSpec> _customSpecs = [];
+  List<ColoringPageTemplate> _customTemplates = [];
 
   int _templateIndex = 0;
   bool _showGallery = false;
@@ -180,13 +184,25 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
     _zoomScale = 1.0;
   }
 
+  List<ColoringPageTemplate> get _allTemplates => [
+        ...PrincessColoringTemplates.all,
+        ..._customTemplates,
+      ];
+
   void _restoreAllProgress() {
     final storage = PlayBoxStorage.instance;
+    _customSpecs = CustomPhotoStore.loadAll();
+    _customTemplates = [
+      for (final s in _customSpecs) s.toColoringPageTemplate(),
+    ];
+    final all = _allTemplates;
     final savedPageIdx = storage.getInt(_lastPageKey);
-    if (savedPageIdx >= 0 && savedPageIdx < PrincessColoringTemplates.all.length) {
+    if (savedPageIdx >= 0 && savedPageIdx < all.length) {
       _templateIndex = savedPageIdx;
+    } else {
+      _templateIndex = 0;
     }
-    for (final tpl in PrincessColoringTemplates.all) {
+    for (final tpl in all) {
       final raw = storage.getString(_pageStorageKey(tpl.id));
       if (raw != null && raw.isNotEmpty) {
         final restored = ColoringPageArtwork.tryRestore(raw);
@@ -207,10 +223,58 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
     }
   }
 
+  Future<void> _openPhotoStudio() async {
+    SoundEngine.instance.playClick();
+    final created = await Navigator.of(context).push<CustomPhotoTemplateSpec>(
+      MaterialPageRoute(
+        builder: (_) => const PhotoColoringStudioPage(),
+      ),
+    );
+    if (!mounted || created == null) return;
+    final updated = CustomPhotoStore.addAndPersist(created);
+    setState(() {
+      _customSpecs = updated;
+      _customTemplates = [
+        for (final s in _customSpecs) s.toColoringPageTemplate(),
+      ];
+      final idx = _allTemplates.indexWhere((t) => t.id == created.id);
+      _templateIndex = idx >= 0 ? idx : PrincessColoringTemplates.all.length;
+      _showGallery = false;
+    });
+    _resetZoom();
+    PlayBoxStorage.instance.setInt(_lastPageKey, _templateIndex);
+  }
+
+  void _deleteCustomTemplate(String id) {
+    SoundEngine.instance.playClick();
+    final currentId = _template.id;
+    final updated = CustomPhotoStore.deleteAndPersist(id);
+    setState(() {
+      _artworkByPage.remove(id);
+      _customSpecs = updated;
+      _customTemplates = [
+        for (final s in _customSpecs) s.toColoringPageTemplate(),
+      ];
+      final all = _allTemplates;
+      if (currentId == id) {
+        _templateIndex = 0;
+      } else {
+        final nextIdx = all.indexWhere((t) => t.id == currentId);
+        _templateIndex = nextIdx >= 0 ? nextIdx : 0;
+      }
+    });
+    PlayBoxStorage.instance.setInt(_lastPageKey, _templateIndex);
+  }
+
   GradientSwatch get _selectedSwatch => _palette[_selectedSwatchIndex];
 
-  ColoringPageTemplate get _template =>
-      PrincessColoringTemplates.all[_templateIndex];
+  ColoringPageTemplate get _template {
+    final all = _allTemplates;
+    if (_templateIndex < 0 || _templateIndex >= all.length) {
+      return all.first;
+    }
+    return all[_templateIndex];
+  }
 
   ColoringPageArtwork _stateFor(String pageId) =>
       _artworkByPage.putIfAbsent(pageId, ColoringPageArtwork.new);
@@ -500,15 +564,22 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   Widget _buildGalleryView() {
     const categories = [
       'Alle',
+      CustomPhotoStore.categoryName,
       'Prinsesser',
       'Eventyr',
       'Dyr & Magi',
       'Natur',
       'Skatte',
     ];
-    final all = PrincessColoringTemplates.all;
+    final all = _allTemplates;
+    final customIds = {for (final s in _customSpecs) s.id};
+    final showCreateCard = _galleryFilter == 'Alle' ||
+        _galleryFilter == CustomPhotoStore.categoryName;
     final visibleIndices = <int>[
-      for (var i = 0; i < all.length; i++)
+      // Show custom photos first when browsing Alle or Mine fotos
+      for (var i = PrincessColoringTemplates.all.length; i < all.length; i++)
+        if (_galleryFilter == 'Alle' || all[i].category == _galleryFilter) i,
+      for (var i = 0; i < PrincessColoringTemplates.all.length; i++)
         if (_galleryFilter == 'Alle' || all[i].category == _galleryFilter) i,
     ];
 
@@ -549,9 +620,11 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
             builder: (context, constraints) {
               final w = constraints.maxWidth;
               final cols = w >= 860 ? 4 : (w >= 560 ? 3 : 2);
+              final totalItems =
+                  visibleIndices.length + (showCreateCard ? 1 : 0);
               return GridView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                itemCount: visibleIndices.length,
+                itemCount: totalItems,
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: cols,
                   crossAxisSpacing: 14,
@@ -559,10 +632,73 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                   childAspectRatio: 0.88,
                 ),
                 itemBuilder: (context, idx) {
-                  final templateIdx = visibleIndices[idx];
+                  if (showCreateCard && idx == 0) {
+                    return GestureDetector(
+                      key: const ValueKey('gallery_create_from_photo'),
+                      onTap: _openPhotoStudio,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFE5F1), Color(0xFFF3E8FF)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: const Color(0xFFFF4D94),
+                            width: 2.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFFF4D94)
+                                  .withValues(alpha: 0.14),
+                              blurRadius: 12,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: const Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text('📸👑', style: TextStyle(fontSize: 38)),
+                            SizedBox(height: 10),
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10),
+                              child: Text(
+                                'Lav fra foto',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                  color: Color(0xFFD61F69),
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10),
+                              child: Text(
+                                'Tag billede + krone',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.5,
+                                  color: AppTheme.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  final templateIdx =
+                      visibleIndices[showCreateCard ? idx - 1 : idx];
                   final tpl = all[templateIdx];
                   final art = _artworkByPage[tpl.id];
                   final selected = templateIdx == _templateIndex;
+                  final isCustom = customIds.contains(tpl.id);
 
                   return GestureDetector(
                     key: ValueKey('template_card_${tpl.id}'),
@@ -585,39 +721,66 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                           ),
                         ],
                       ),
-                      child: Column(
+                      child: Stack(
                         children: [
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(14),
-                                child: CustomPaint(
-                                  painter: _ColoringPagePainter(
-                                    template: tpl,
-                                    fills: art?.fills ?? const {},
-                                    strokes: art?.strokes ?? const [],
-                                    stickers: art?.stickers ?? const [],
-                                    isThumbnail: true,
+                          Column(
+                            children: [
+                              Expanded(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(10, 10, 10, 4),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: CustomPaint(
+                                      painter: _ColoringPagePainter(
+                                        template: tpl,
+                                        fills: art?.fills ?? const {},
+                                        strokes: art?.strokes ?? const [],
+                                        stickers: art?.stickers ?? const [],
+                                        isThumbnail: true,
+                                      ),
+                                      size: Size.infinite,
+                                    ),
                                   ),
-                                  size: Size.infinite,
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
+                                child: Text(
+                                  '${tpl.emoji} ${tpl.title}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                    color: AppTheme.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (isCustom)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Material(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  key: ValueKey('delete_custom_${tpl.id}'),
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => _deleteCustomTemplate(tpl.id),
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(5),
+                                    child: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 16,
+                                      color: Color(0xFFE11D48),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
-                            child: Text(
-                              '${tpl.emoji} ${tpl.title}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13.5,
-                                color: AppTheme.ink,
-                              ),
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -632,6 +795,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
   }
 
   Widget _buildStudioView() {
+    final totalTemplates = _allTemplates.length;
     return Column(
       children: [
         // Template switcher + main tools
@@ -653,6 +817,14 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                   setState(() => _showGallery = true);
                 },
               ),
+              _ModePill(
+                key: const ValueKey('open_photo_studio_btn'),
+                icon: Icons.photo_camera_rounded,
+                label: 'Foto',
+                color: const Color(0xFF9B5DE5),
+                selected: true,
+                onTap: _openPhotoStudio,
+              ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 decoration: BoxDecoration(
@@ -670,10 +842,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                           const BoxConstraints(minWidth: 32, minHeight: 32),
                       tooltip: 'Forrige tegning',
                       onPressed: () => _selectTemplate(
-                        (_templateIndex -
-                                1 +
-                                PrincessColoringTemplates.all.length) %
-                            PrincessColoringTemplates.all.length,
+                        (_templateIndex - 1 + totalTemplates) % totalTemplates,
                       ),
                       icon: const Icon(Icons.chevron_left_rounded, size: 20),
                     ),
@@ -698,8 +867,7 @@ class _PrincessColoringGameState extends State<PrincessColoringGame> {
                           const BoxConstraints(minWidth: 32, minHeight: 32),
                       tooltip: 'Næste tegning',
                       onPressed: () => _selectTemplate(
-                        (_templateIndex + 1) %
-                            PrincessColoringTemplates.all.length,
+                        (_templateIndex + 1) % totalTemplates,
                       ),
                       icon: const Icon(Icons.chevron_right_rounded, size: 20),
                     ),
@@ -1152,6 +1320,7 @@ class _ZoomMiniBtn extends StatelessWidget {
 
 class _ModePill extends StatelessWidget {
   const _ModePill({
+    super.key,
     required this.icon,
     required this.label,
     required this.color,

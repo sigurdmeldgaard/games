@@ -31,15 +31,21 @@ jobs:
           cache: true
 
       - name: Install dependencies
-        run: flutter pub get
+        run: |
+          flutter pub get
+          (cd packages/photo_coloring_worker && dart pub get)
 
       - name: Analyze and test
         run: |
           flutter analyze
           flutter test
+          (cd packages/photo_coloring_worker && dart test)
 
-      - name: Build offline PWA for GitHub Pages
-        run: flutter build web --release --no-wasm-dry-run --web-content-hash --no-web-resources-cdn --base-href "/games/"
+      - name: Build ndarray Wasm photo worker
+        run: dart run tool/build_photo_worker.dart
+
+      - name: Build offline Wasm PWA for GitHub Pages
+        run: flutter build web --release --wasm --web-content-hash --no-web-resources-cdn --base-href "/games/"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

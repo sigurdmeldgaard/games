@@ -1,0 +1,141 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:photo_coloring_worker/photo_coloring_engine.dart';
+import 'package:test/test.dart';
+
+double _hypot(double dx, double dy) => math.sqrt(dx * dx + dy * dy);
+
+Uint8List _syntheticPortraitRgba(int w, int h) {
+  final rgba = Uint8List(w * h * 4);
+  for (var y = 0; y < h; y++) {
+    final ny = y / h;
+    for (var x = 0; x < w; x++) {
+      final nx = x / w;
+      // Soft sky-blue background with gentle camera-like noise
+      var r = 170;
+      var g = 215;
+      var b = 248;
+
+      // Ground strip
+      if (ny > 0.78) {
+        r = 120;
+        g = 195;
+        b = 115;
+      }
+
+      // Dress triangle
+      if (ny > 0.52 && (nx - 0.5).abs() < (ny - 0.44) * 0.65) {
+        r = 235;
+        g = 75;
+        b = 155;
+      }
+
+      // Hair silhouette behind head
+      final hd = _hypot((nx - 0.5) / 0.20, (ny - 0.36) / 0.22);
+      if (hd < 1.0) {
+        r = 110;
+        g = 68;
+        b = 35;
+      }
+
+      // Face oval
+      final fd = _hypot((nx - 0.5) / 0.14, (ny - 0.36) / 0.16);
+      if (fd < 1.0) {
+        r = 245;
+        g = 210;
+        b = 180;
+      }
+
+      // Dark eyes & smile inside face (should yield interior detail lines)
+      final leftEye = _hypot(nx - 0.45, ny - 0.34);
+      final rightEye = _hypot(nx - 0.55, ny - 0.34);
+      final smileR = _hypot(nx - 0.5, ny - 0.38);
+      final isSmile = ny > 0.40 && (smileR - 0.055).abs() < 0.008 && (nx - 0.5).abs() < 0.05;
+      if (leftEye < 0.014 || rightEye < 0.014 || isSmile) {
+        r = 35;
+        g = 30;
+        b = 45;
+      }
+
+      // Subtle deterministic sensor noise
+      final noise = ((x * 37 + y * 17) % 9) - 4;
+      final idx = (y * w + x) * 4;
+      rgba[idx] = (r + noise).clamp(0, 255);
+      rgba[idx + 1] = (g + noise).clamp(0, 255);
+      rgba[idx + 2] = (b + noise).clamp(0, 255);
+      rgba[idx + 3] = 255;
+    }
+  }
+  return rgba;
+}
+
+void main() {
+  const engine = NdarrayPhotoColoringEngine();
+
+  test('converts synthetic portrait into clean closed vector regions and detail lines', () {
+    const size = 128;
+    final rgba = _syntheticPortraitRgba(size, size);
+
+    final result = engine.processRgba(
+      rgba,
+      size,
+      size,
+      detail: 0.45,
+      includeInnerLines: true,
+    );
+
+    expect(result.engine, 'ndarray-wasm');
+    expect(result.regions.length, greaterThanOrEqualTo(4));
+    expect(result.regions.length, lessThanOrEqualTo(40));
+
+    // Regions must be sorted largest-to-smallest with valid normalized coordinates.
+    for (var i = 0; i < result.regions.length; i++) {
+      final reg = result.regions[i];
+      expect(reg.points.length, greaterThanOrEqualTo(6));
+      expect(reg.points.length.isEven, isTrue);
+      for (final coord in reg.points) {
+        expect(coord, inInclusiveRange(0.0, 1.0));
+      }
+      if (i > 0) {
+        expect(reg.pixelArea, lessThanOrEqualTo(result.regions[i - 1].pixelArea));
+      }
+    }
+
+    // Detail lines should be extracted with normalized points.
+    expect(result.details, isNotEmpty);
+    for (final line in result.details) {
+      expect(line.points.length, greaterThanOrEqualTo(4));
+      for (final coord in line.points) {
+        expect(coord, inInclusiveRange(0.0, 1.0));
+      }
+    }
+  });
+
+  test('detail parameter scales region granularity cleanly', () {
+    const size = 128;
+    final rgba = _syntheticPortraitRgba(size, size);
+
+    final simple = engine.processRgba(rgba, size, size, detail: 0.0);
+    final detailed = engine.processRgba(rgba, size, size, detail: 1.0);
+
+    expect(simple.regions.length, greaterThanOrEqualTo(3));
+    expect(detailed.regions.length, greaterThanOrEqualTo(simple.regions.length));
+    expect(detailed.regions.length, lessThanOrEqualTo(54));
+  });
+
+  test('handles solid-color image gracefully without crashing', () {
+    const size = 64;
+    final rgba = Uint8List(size * size * 4);
+    for (var i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 250;
+      rgba[i + 1] = 200;
+      rgba[i + 2] = 220;
+      rgba[i + 3] = 255;
+    }
+
+    final result = engine.processRgba(rgba, size, size, detail: 0.5);
+    expect(result.regions, isNotEmpty);
+    expect(result.regions.first.points.length, greaterThanOrEqualTo(6));
+  });
+}

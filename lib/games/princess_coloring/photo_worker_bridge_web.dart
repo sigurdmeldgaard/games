@@ -1,0 +1,274 @@
+import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:web/web.dart' as web;
+
+import 'custom_photo_template.dart';
+import 'photo_fallback_tracer.dart';
+import 'photo_worker_bridge.dart';
+
+bool get supportsPhotoCapture => true;
+
+web.Worker? _worker;
+bool _workerBroken = false;
+int _nextRequestId = 1;
+final Map<int, Completer<JSObject>> _pending = {};
+
+web.Worker? _ensureWorker() {
+  if (_workerBroken) return null;
+  if (_worker != null) return _worker;
+  try {
+    final workerUrl = web.URL(
+      'photo_worker/worker.mjs',
+      web.document.baseURI,
+    ).href;
+    final worker = web.Worker(
+      workerUrl.toJS,
+      web.WorkerOptions(type: 'module'),
+    );
+    worker.onmessage = ((web.MessageEvent event) {
+      final data = event.data;
+      if (data == null || !data.isA<JSObject>()) return;
+      final obj = data as JSObject;
+      final rawId = obj.getProperty<JSNumber?>('id'.toJS);
+      if (rawId == null) return;
+      final id = rawId.toDartInt;
+      final completer = _pending.remove(id);
+      completer?.complete(obj);
+    }).toJS;
+    worker.onerror = ((web.Event err) {
+      _workerBroken = true;
+      _worker = null;
+      for (final c in _pending.values) {
+        if (!c.isCompleted) {
+          c.completeError(StateError('ndarray Web Worker error'));
+        }
+      }
+      _pending.clear();
+    }).toJS;
+    _worker = worker;
+    return worker;
+  } catch (_) {
+    _workerBroken = true;
+    return null;
+  }
+}
+
+Future<bool> warmupWorker() async {
+  final worker = _ensureWorker();
+  if (worker == null) return false;
+  final id = _nextRequestId++;
+  final completer = Completer<JSObject>();
+  _pending[id] = completer;
+
+  final msg = JSObject();
+  msg.setProperty('id'.toJS, id.toJS);
+  msg.setProperty('type'.toJS, 'warmup'.toJS);
+  worker.postMessage(msg);
+
+  try {
+    final resp = await completer.future.timeout(const Duration(seconds: 20));
+    final ok = resp.getProperty<JSBoolean?>('ok'.toJS)?.toDart ?? false;
+    if (!ok) _workerBroken = true;
+    return ok;
+  } catch (_) {
+    _pending.remove(id);
+    _workerBroken = true;
+    return false;
+  }
+}
+
+Future<CapturedPhoto?> pickAndDecodePhoto({
+  required bool preferCamera,
+  int targetSize = 192,
+}) async {
+  final input =
+      web.document.createElement('input') as web.HTMLInputElement;
+  input.type = 'file';
+  input.accept = 'image/*';
+  if (preferCamera) {
+    input.setAttribute('capture', 'environment');
+  }
+  input.style.display = 'none';
+  web.document.body?.appendChild(input);
+
+  final fileCompleter = Completer<web.File?>();
+
+  void finish(web.File? f) {
+    if (!fileCompleter.isCompleted) {
+      fileCompleter.complete(f);
+    }
+    input.remove();
+  }
+
+  input.addEventListener(
+    'change',
+    ((web.Event _) {
+      final files = input.files;
+      finish(files != null && files.length > 0 ? files.item(0) : null);
+    }).toJS,
+  );
+  input.addEventListener(
+    'cancel',
+    ((web.Event _) => finish(null)).toJS,
+  );
+
+  // Safari fallback: if user dismisses picker without firing `cancel`.
+  late JSFunction onFocus;
+  onFocus = ((web.Event _) {
+    web.window.removeEventListener('focus', onFocus);
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (!fileCompleter.isCompleted) {
+        final files = input.files;
+        finish(files != null && files.length > 0 ? files.item(0) : null);
+      }
+    });
+  }).toJS;
+  web.window.addEventListener('focus', onFocus);
+
+  input.click();
+
+  final file = await fileCompleter.future;
+  if (file == null) return null;
+
+  return _decodeFileToSquareRgba(file, targetSize: targetSize);
+}
+
+Future<CapturedPhoto?> _decodeFileToSquareRgba(
+  web.File file, {
+  required int targetSize,
+}) async {
+  final canvas =
+      web.document.createElement('canvas') as web.HTMLCanvasElement;
+  canvas.width = targetSize;
+  canvas.height = targetSize;
+  final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+  if (ctx == null) return null;
+
+  try {
+    // Prefer createImageBitmap so mobile camera EXIF orientation is respected.
+    final bitmap = await web.window.createImageBitmap(file).toDart;
+    final sw = bitmap.width;
+    final sh = bitmap.height;
+    final side = math.min(sw, sh);
+    final sx = (sw - side) * 0.5;
+    final sy = (sh - side) * 0.5;
+    ctx.drawImage(
+      bitmap,
+      sx,
+      sy,
+      side,
+      side,
+      0,
+      0,
+      targetSize,
+      targetSize,
+    );
+    bitmap.close();
+  } catch (_) {
+    // Fallback via ObjectURL + HTMLImageElement.
+    final url = web.URL.createObjectURL(file);
+    try {
+      final img = web.HTMLImageElement();
+      final loaded = Completer<bool>();
+      img.onload = ((web.Event _) {
+        if (!loaded.isCompleted) loaded.complete(true);
+      }).toJS;
+      img.onerror = ((web.Event _) {
+        if (!loaded.isCompleted) loaded.complete(false);
+      }).toJS;
+      img.src = url;
+      final ok = await loaded.future;
+      if (!ok) return null;
+
+      final sw = img.naturalWidth;
+      final sh = img.naturalHeight;
+      if (sw <= 0 || sh <= 0) return null;
+      final side = math.min(sw, sh);
+      final sx = (sw - side) * 0.5;
+      final sy = (sh - side) * 0.5;
+      ctx.drawImage(
+        img,
+        sx,
+        sy,
+        side,
+        side,
+        0,
+        0,
+        targetSize,
+        targetSize,
+      );
+    } finally {
+      web.URL.revokeObjectURL(url);
+    }
+  }
+
+  final imageData = ctx.getImageData(0, 0, targetSize, targetSize);
+  final clamped = imageData.data.toDart;
+  final rgba = Uint8List.fromList(clamped);
+
+  final rawName = file.name;
+  final cleanName = rawName.isEmpty
+      ? null
+      : rawName.replaceFirst(RegExp(r'\.[^.]+$'), '').trim();
+
+  return CapturedPhoto(
+    rgba: rgba,
+    width: targetSize,
+    height: targetSize,
+    suggestedTitle:
+        (cleanName != null && cleanName.isNotEmpty && cleanName.length <= 20)
+            ? cleanName
+            : null,
+  );
+}
+
+Future<PhotoTraceResult> processPhoto(
+  CapturedPhoto photo, {
+  double detail = 0.45,
+  bool includeInnerLines = true,
+}) async {
+  final worker = _ensureWorker();
+  if (worker != null) {
+    final id = _nextRequestId++;
+    final completer = Completer<JSObject>();
+    _pending[id] = completer;
+
+    final msg = JSObject();
+    msg.setProperty('id'.toJS, id.toJS);
+    msg.setProperty('type'.toJS, 'process'.toJS);
+    msg.setProperty('rgba'.toJS, photo.rgba.toJS);
+    msg.setProperty('width'.toJS, photo.width.toJS);
+    msg.setProperty('height'.toJS, photo.height.toJS);
+    msg.setProperty('detail'.toJS, detail.toJS);
+    msg.setProperty('includeInnerLines'.toJS, includeInnerLines.toJS);
+    worker.postMessage(msg);
+
+    try {
+      final resp = await completer.future.timeout(const Duration(seconds: 25));
+      final ok = resp.getProperty<JSBoolean?>('ok'.toJS)?.toDart ?? false;
+      if (ok) {
+        final jsonStr =
+            resp.getProperty<JSString?>('resultJson'.toJS)?.toDart;
+        if (jsonStr != null && jsonStr.isNotEmpty) {
+          return PhotoTraceResult.fromJsonString(jsonStr);
+        }
+      }
+    } catch (_) {
+      _pending.remove(id);
+      _workerBroken = true;
+    }
+  }
+
+  // Graceful fallback if WasmGC workers are unavailable on this browser.
+  return tracePhotoFallback(
+    photo.rgba,
+    photo.width,
+    photo.height,
+    detail: detail,
+    includeInnerLines: includeInnerLines,
+  );
+}

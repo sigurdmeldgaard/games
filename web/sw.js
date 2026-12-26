@@ -1,4 +1,4 @@
-const CACHE_NAME = 'spillekassen-cache-v12';
+const CACHE_NAME = 'spillekassen-cache-v13';
 
 const CORE_ASSETS = [
   './',
@@ -39,10 +39,12 @@ self.addEventListener('install', (event) => {
           const rawUrl = typeof entry === 'string' ? entry : entry && entry.url;
           if (!rawUrl) continue;
           const clean = rawUrl.replace(/^\/+/, '');
-          // Skip unused CanvasKit variants & license dump during install;
-          // the active runtime binary is cached automatically on first fetch.
+          // Skip unused CanvasKit variants, optional ndarray Wasm photo worker,
+          // & license dump during install; active runtime binaries are cached
+          // automatically on first fetch for offline use.
           if (
             clean.startsWith('canvaskit/') ||
+            clean.startsWith('photo_worker/') ||
             clean.startsWith('assets/NOTICES') ||
             clean === 'sw.js' ||
             clean === 'flutter_service_worker.js'
