@@ -33,6 +33,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   ui.Image? _ghostPhotoImage;
   bool _showGhostPhoto = false;
   PhotoTraceResult? _trace;
+  bool _analyzingPhoto = false;
   bool _processing = false;
   String? _error;
 
@@ -46,6 +47,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   String? _selectedPropId = 'prop_crown_1';
 
   int _propCounter = 2;
+  int _pickRunId = 0;
   int _processRunId = 0;
   Timer? _reprocessDebounce;
 
@@ -122,21 +124,38 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
   }
 
   Future<void> _pickPhoto({required bool preferCamera}) async {
+    if (_analyzingPhoto) return;
     SoundEngine.instance.playClick();
+    final pickId = ++_pickRunId;
     setState(() => _error = null);
     try {
       final captured = await PhotoWorkerBridge.instance.pickAndDecodePhoto(
         preferCamera: preferCamera,
         targetSize: 360,
+        onFileSelected: () {
+          if (!mounted || pickId != _pickRunId) return;
+          setState(() {
+            _analyzingPhoto = true;
+            _error = null;
+          });
+        },
       );
-      if (!mounted || captured == null) return;
+      if (!mounted || pickId != _pickRunId) return;
+      if (captured == null) {
+        setState(() => _analyzingPhoto = false);
+        return;
+      }
       setState(() {
+        _analyzingPhoto = false;
         _applyCapturedPhoto(captured, runTrace: false);
       });
       await _runTrace();
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = 'Kunne ikke indlæse billedet. Prøv igen!');
+      if (!mounted || pickId != _pickRunId) return;
+      setState(() {
+        _analyzingPhoto = false;
+        _error = 'Kunne ikke indlæse billedet. Prøv igen!';
+      });
     }
   }
 
@@ -344,7 +363,7 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
         actions: [
           if (_photo != null)
             TextButton.icon(
-              onPressed: _processing
+              onPressed: (_processing || _analyzingPhoto)
                   ? null
                   : () => _pickPhoto(preferCamera: false),
               icon: const Icon(Icons.photo_library_rounded, size: 18),
@@ -430,31 +449,83 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                 ),
               ],
               const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: _BigCaptureButton(
-                      key: const ValueKey('capture_camera_btn'),
-                      icon: Icons.photo_camera_rounded,
-                      label: 'Tag foto',
-                      subtitle: 'Brug kameraet',
-                      colors: const [Color(0xFFFF4D94), Color(0xFF9B5DE5)],
-                      onTap: () => _pickPhoto(preferCamera: true),
-                    ),
+              if (_analyzingPhoto)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 26,
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _BigCaptureButton(
-                      key: const ValueKey('capture_gallery_btn'),
-                      icon: Icons.photo_library_rounded,
-                      label: 'Vælg billede',
-                      subtitle: 'Fra kamerarullen',
-                      colors: const [Color(0xFF00BBF9), Color(0xFF4361EE)],
-                      onTap: () => _pickPhoto(preferCamera: false),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: const Color(0xFFFFC2DC),
+                      width: 2,
                     ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFFF4D94).withValues(alpha: 0.12),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(
+                        color: Color(0xFFFF4D94),
+                      ),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'Finder ansigt og gør billedet klar... ✨',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                          color: AppTheme.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Første gang tager et kort øjeblik, så det virker offline bagefter.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                          color: AppTheme.ink.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: _BigCaptureButton(
+                        key: const ValueKey('capture_camera_btn'),
+                        icon: Icons.photo_camera_rounded,
+                        label: 'Tag foto',
+                        subtitle: 'Brug kameraet',
+                        colors: const [Color(0xFFFF4D94), Color(0xFF9B5DE5)],
+                        onTap: () => _pickPhoto(preferCamera: true),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: _BigCaptureButton(
+                        key: const ValueKey('capture_gallery_btn'),
+                        icon: Icons.photo_library_rounded,
+                        label: 'Vælg billede',
+                        subtitle: 'Fra kamerarullen',
+                        colors: const [Color(0xFF00BBF9), Color(0xFF4361EE)],
+                        onTap: () => _pickPhoto(preferCamera: false),
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -646,9 +717,9 @@ class _PhotoColoringStudioPageState extends State<PhotoColoringStudioPage> {
                         ),
                       ),
                     ),
-                  if (_processing)
+                  if (_processing || _analyzingPhoto)
                     Container(
-                      color: Colors.white.withValues(alpha: 0.78),
+                      color: Colors.white.withValues(alpha: 0.82),
                       child: const Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,

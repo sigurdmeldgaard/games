@@ -50,15 +50,18 @@ class PhotoWorkerBridge {
   Future<bool> warmup() => impl.warmupWorker();
 
   /// Opens the native camera (when [preferCamera] is true) or photo picker,
-  /// runs on-device MediaPipe auto-centering + segmentation + face/pose
-  /// detection when available, and returns `[targetSize x targetSize]` RGBA.
+  /// invokes [onFileSelected] immediately once a file is chosen (before
+  /// on-device analysis begins), runs MediaPipe auto-centering + segmentation +
+  /// face/pose detection when available, and returns `[targetSize x targetSize]` RGBA.
   Future<CapturedPhoto?> pickAndDecodePhoto({
     required bool preferCamera,
     int targetSize = 360,
+    void Function()? onFileSelected,
   }) =>
       impl.pickAndDecodePhoto(
         preferCamera: preferCamera,
         targetSize: targetSize,
+        onFileSelected: onFileSelected,
       );
 
   /// Runs the photo-to-coloring-book pipeline via the `ndarray` Wasm Web Worker

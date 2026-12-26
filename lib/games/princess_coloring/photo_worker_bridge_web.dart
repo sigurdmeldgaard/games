@@ -19,11 +19,16 @@ int _nextRequestId = 1;
 final Map<int, Completer<JSObject>> _pending = {};
 
 Future<JSObject?>? _mediaPipeLoadFuture;
+web.HTMLInputElement? _activeFileInput;
+Completer<web.File?>? _activeFileCompleter;
 
 Future<JSObject?> _ensureMediaPipeHelper() {
   final existing = globalContext.getProperty<JSObject?>('__spillekassenPhotoAI'.toJS);
   if (existing != null) return Future.value(existing);
-  return _mediaPipeLoadFuture ??= _loadMediaPipeScript();
+  return _mediaPipeLoadFuture ??= _loadMediaPipeScript().then((obj) {
+    if (obj == null) _mediaPipeLoadFuture = null;
+    return obj;
+  });
 }
 
 Future<JSObject?> _loadMediaPipeScript() async {
@@ -135,19 +140,42 @@ Future<bool> warmupWorker() async {
 Future<CapturedPhoto?> pickAndDecodePhoto({
   required bool preferCamera,
   int targetSize = 360,
+  void Function()? onFileSelected,
 }) async {
+  // Clean up any stale pending picker (e.g. if user dismissed a previous OS
+  // sheet on a browser that didn't fire `cancel`) without ever racing a real
+  // file selection via a short window-focus timer!
+  if (_activeFileCompleter != null && !_activeFileCompleter!.isCompleted) {
+    _activeFileCompleter!.complete(null);
+  }
+  _activeFileInput?.remove();
+  _activeFileInput = null;
+  _activeFileCompleter = null;
+
   final input = web.document.createElement('input') as web.HTMLInputElement;
   input.type = 'file';
   input.accept = 'image/*';
   if (preferCamera) {
     input.setAttribute('capture', 'environment');
   }
-  input.style.display = 'none';
+  // Keep off-screen rather than display:none for best iOS/Android compatibility.
+  input.style.position = 'fixed';
+  input.style.left = '-9999px';
+  input.style.top = '0';
+  input.style.opacity = '0';
+  input.style.width = '1px';
+  input.style.height = '1px';
   web.document.body?.appendChild(input);
 
   final fileCompleter = Completer<web.File?>();
+  _activeFileInput = input;
+  _activeFileCompleter = fileCompleter;
 
   void finish(web.File? f) {
+    if (_activeFileInput == input) {
+      _activeFileInput = null;
+      _activeFileCompleter = null;
+    }
     if (!fileCompleter.isCompleted) {
       fileCompleter.complete(f);
     }
@@ -166,23 +194,14 @@ Future<CapturedPhoto?> pickAndDecodePhoto({
     ((web.Event _) => finish(null)).toJS,
   );
 
-  // Safari fallback: if user dismisses picker without firing `cancel`.
-  late JSFunction onFocus;
-  onFocus = ((web.Event _) {
-    web.window.removeEventListener('focus', onFocus);
-    Future<void>.delayed(const Duration(milliseconds: 500), () {
-      if (!fileCompleter.isCompleted) {
-        final files = input.files;
-        finish(files != null && files.length > 0 ? files.item(0) : null);
-      }
-    });
-  }).toJS;
-  web.window.addEventListener('focus', onFocus);
-
   input.click();
 
   final file = await fileCompleter.future;
   if (file == null) return null;
+
+  // Notify UI immediately so a loading indicator appears while MediaPipe
+  // downloads/warms up or analyzes the chosen photo.
+  onFileSelected?.call();
 
   // Prefer the MediaPipe Vision helper (auto-centers person + 6-class mask +
   // 478 face landmarks + 33 pose landmarks).
@@ -194,7 +213,7 @@ Future<CapturedPhoto?> pickAndDecodePhoto({
         file,
         targetSize.toJS,
       );
-      final res = await promise.toDart.timeout(const Duration(seconds: 30));
+      final res = await promise.toDart.timeout(const Duration(seconds: 60));
       if (res != null) {
         final rgbaJs = res.getProperty<JSUint8Array?>('rgba'.toJS);
         final w = res.getProperty<JSNumber?>('width'.toJS)?.toDartInt ?? targetSize;

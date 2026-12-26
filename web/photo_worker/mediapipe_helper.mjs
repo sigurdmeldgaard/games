@@ -16,45 +16,48 @@ const MODELS_DIR = new URL('./mediapipe/models/', import.meta.url).href;
 
 let initPromise = null;
 
-async function createWithFallback(creator, baseModelPath, extraOpts) {
-  for (const delegate of ['GPU', 'CPU']) {
-    try {
-      return await creator({
-        baseOptions: {
-          modelAssetPath: baseModelPath,
-          delegate,
-        },
-        runningMode: 'IMAGE',
-        ...extraOpts,
-      });
-    } catch (err) {
-      console.warn(`[mediapipe_helper] ${delegate} delegate failed for ${baseModelPath}:`, err);
-    }
+// Use CPU (XNNPACK Wasm SIMD) rather than WebGL2 GPU delegate so we never
+// contend with Flutter Skwasm's WebGL2 context or stall on mobile shader
+// compilation; for a single still photo, CPU SIMD runs in ~250-450 ms!
+async function createTask(creator, baseModelPath, extraOpts) {
+  try {
+    return await creator({
+      baseOptions: {
+        modelAssetPath: baseModelPath,
+        delegate: 'CPU',
+      },
+      runningMode: 'IMAGE',
+      ...extraOpts,
+    });
+  } catch (err) {
+    console.warn(`[mediapipe_helper] CPU init failed for ${baseModelPath}:`, err);
+    return null;
   }
-  return null;
 }
 
 async function ensureModels() {
   if (!initPromise) {
     initPromise = (async () => {
       const vision = await FilesetResolver.forVisionTasks(WASM_DIR);
-      const [segmenter, faceLandmarker, poseLandmarker] = await Promise.all([
-        createWithFallback(
-          (opts) => ImageSegmenter.createFromOptions(vision, opts),
-          `${MODELS_DIR}selfie_multiclass_256x256.tflite`,
-          { outputCategoryMask: true, outputConfidenceMasks: false },
-        ),
-        createWithFallback(
-          (opts) => FaceLandmarker.createFromOptions(vision, opts),
-          `${MODELS_DIR}face_landmarker.task`,
-          { numFaces: 1 },
-        ),
-        createWithFallback(
-          (opts) => PoseLandmarker.createFromOptions(vision, opts),
-          `${MODELS_DIR}pose_landmarker_lite.task`,
-          { numPoses: 1, outputSegmentationMasks: true },
-        ),
-      ]);
+      // Initialize sequentially to keep peak mobile Wasm memory modest.
+      const segmenter = await createTask(
+        (opts) => ImageSegmenter.createFromOptions(vision, opts),
+        `${MODELS_DIR}selfie_multiclass_256x256.tflite`,
+        { outputCategoryMask: true, outputConfidenceMasks: false },
+      );
+      const faceLandmarker = await createTask(
+        (opts) => FaceLandmarker.createFromOptions(vision, opts),
+        `${MODELS_DIR}face_landmarker.task`,
+        { numFaces: 1 },
+      );
+      const poseLandmarker = await createTask(
+        (opts) => PoseLandmarker.createFromOptions(vision, opts),
+        `${MODELS_DIR}pose_landmarker_lite.task`,
+        { numPoses: 1, outputSegmentationMasks: true },
+      );
+      if (!segmenter) {
+        initPromise = null;
+      }
       return { segmenter, faceLandmarker, poseLandmarker };
     })().catch((err) => {
       console.warn('[mediapipe_helper] Init failed; falling back to general mode:', err);
@@ -230,7 +233,7 @@ export async function analyzePhotoFile(file, targetSize = 360) {
               }
             }
           }
-          catMask.close();
+          catMask.close?.();
 
           if (fgPixels >= mw * mh * 0.03 && maxX > minX && maxY > minY) {
             hasPerson = true;
@@ -266,7 +269,7 @@ export async function analyzePhotoFile(file, targetSize = 360) {
             );
           }
         }
-        seg0.close();
+        seg0.close?.();
       } catch (err) {
         console.warn('[mediapipe_helper] Pass 1 segmentation failed:', err);
       }
@@ -299,9 +302,9 @@ export async function analyzePhotoFile(file, targetSize = 360) {
             targetSize,
             targetSize,
           );
-          seg.categoryMask.close();
+          seg.categoryMask.close?.();
         }
-        seg.close();
+        seg.close?.();
       } catch (err) {
         console.warn('[mediapipe_helper] Pass 2 segmentation failed:', err);
       }
@@ -348,7 +351,7 @@ export async function analyzePhotoFile(file, targetSize = 360) {
               }
             }
           }
-          pres.close();
+          pres.close?.();
         } catch (err) {
           console.warn('[mediapipe_helper] PoseLandmarker failed:', err);
         }
