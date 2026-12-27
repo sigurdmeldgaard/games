@@ -539,6 +539,7 @@ void main() {
           expect(ids, contains('person_hair'));
           expect(ids, contains('person_face'));
           expect(ids, contains('person_lips'));
+          expect(ids, contains('person_eyes'));
 
           // Wings marked behindPerson must render BEFORE person_hair!
           final wingsIdx = ids.indexWhere((id) => id.startsWith('prop_wings_1_'));

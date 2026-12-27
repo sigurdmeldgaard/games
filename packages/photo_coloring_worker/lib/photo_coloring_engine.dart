@@ -447,7 +447,10 @@ class NdarrayPhotoColoringEngine {
 
     // Map 6-class MediaPipe categories into 4 clean semantic buckets:
     // 0 = background, 1 = hair, 2 = face, 3 = body+clothes+hands+accessories
+    // Also remember raw body-skin (class 2) so we can isolate a clean,
+    // connected neck region directly under the chin when present!
     final rawSem = Int32List(n);
+    final rawBodySkin = Uint8List(n);
     var fgCount = 0;
     for (var i = 0; i < n; i++) {
       final m = semanticMask[i];
@@ -461,6 +464,7 @@ class NdarrayPhotoColoringEngine {
         fgCount++;
       } else {
         rawSem[i] = 3;
+        if (m == 2) rawBodySkin[i] = 1;
         fgCount++;
       }
     }
@@ -477,6 +481,21 @@ class NdarrayPhotoColoringEngine {
     }
 
     final cleanSem = _majoritySmooth(rawSem, width, height, passes: 2);
+
+    // ---- 0. Enforce watertight connectedness for face, hair, and neck ----
+    // 0a. Face (class 2): morphological closing bridges narrow glasses/wisp/
+    //     shadow cracks, interior hole-fill guarantees zero punched-out eyes/
+    //     mouth/shadow holes, and tiny stray face speckles are absorbed!
+    _enforceConnectedFace(cleanSem, width, height);
+
+    // 0b. Hair (class 1): morphological closing (never overwriting face),
+    //     small interior hole fill, and tiny stray speckle removal.
+    _enforceConnectedHair(cleanSem, width, height);
+
+    // 0c. Neck (class 4, optional): cleanly isolate compact body-skin touching
+    //     the chin so the neck is one crisp fillable piece instead of getting
+    //     shredded by outfit k-means around collars or necklaces.
+    final hasNeck = _extractCleanNeck(cleanSem, rawBodySkin, width, height);
 
     return np.NDArray.scope(() {
       final rRaw = Float32List(n);
@@ -847,6 +866,17 @@ class NdarrayPhotoColoringEngine {
             if (compGrid[i] >= 0) compGrid[i] = find(compGrid[i]);
           }
 
+          // Tuck outfit edges 2px underneath adjacent neck/hair/face pixels so
+          // Bézier curve smoothing never leaves white collar/shoulder slivers!
+          final tuckedOutfit = _tuckGridUnder(
+            compGrid,
+            cleanSem,
+            width,
+            height,
+            const {1, 2, 4},
+            radius: 2,
+          );
+
           final roots = <int>{};
           for (var i = 0; i < n; i++) {
             if (compGrid[i] >= 0) roots.add(compGrid[i]);
@@ -854,14 +884,14 @@ class NdarrayPhotoColoringEngine {
           final sortedRoots = roots.toList()
             ..sort((a, b) => compArea[b].compareTo(compArea[a]));
 
-          final rdpEps = (1.45 - d * 0.35) * (width / 360.0);
+          final rdpEps = (1.40 - d * 0.35) * (width / 360.0);
           var oNum = 0;
           for (final root in sortedRoots) {
             if (compArea[root] < 80) continue;
-            final rawLoops = _traceAllLoops(compGrid, width, height, root);
+            final rawLoops = _traceAllLoops(tuckedOutfit, width, height, root);
             final encoded = <List<double>>[];
             for (var li = 0; li < rawLoops.length; li++) {
-              if (li > 0 && rawLoops[li].absArea < 24.0) continue;
+              if (li > 0 && rawLoops[li].absArea < 40.0) continue;
               final simp = _rdpClosed(rawLoops[li].pts, rdpEps, width, height);
               if (simp.length < 3) continue;
               encoded.add([
@@ -891,15 +921,22 @@ class NdarrayPhotoColoringEngine {
         }
       }
 
-      // ---- 2. Assemble semantic regions: Hair -> Outfit parts -> Face ----
+      // ---- 2. Assemble semantic regions: Outfit -> Neck -> Hair -> Face ----
+      // Painting outfit first, then neck, then hair (draping over shoulders!),
+      // then solid watertight face on top — with 2px tuck-under overlap —
+      // guarantees ZERO white slivers at hairline, chin, neck, or shoulders!
       final regions = <ExtractedRegion>[];
-      final semRdp = 1.65 * (width / 360.0);
+      final semRdp = 1.25 * (width / 360.0);
 
-      List<List<double>> traceSem(int semId) {
-        final rawLoops = _traceAllLoops(cleanSem, width, height, semId);
+      List<List<double>> traceMask(
+        Int32List maskGrid,
+        int targetVal, {
+        required double minHoleArea,
+      }) {
+        final rawLoops = _traceAllLoops(maskGrid, width, height, targetVal);
         final out = <List<double>>[];
         for (var li = 0; li < rawLoops.length; li++) {
-          if (li > 0 && rawLoops[li].absArea < 24.0) continue;
+          if (li > 0 && rawLoops[li].absArea < minHoleArea) continue;
           final simp = _rdpClosed(rawLoops[li].pts, semRdp, width, height);
           if (simp.length < 3) continue;
           out.add([
@@ -912,7 +949,40 @@ class NdarrayPhotoColoringEngine {
         return out;
       }
 
-      final hairLoops = traceSem(1);
+      regions.addAll(outfitRegions);
+
+      if (hasNeck) {
+        final tuckedNeck = _tuckBinaryUnder(
+          cleanSem,
+          4,
+          width,
+          height,
+          const {1, 2},
+          radius: 2,
+        );
+        final neckLoops = traceMask(tuckedNeck, 1, minHoleArea: 1e9);
+        if (neckLoops.isNotEmpty) {
+          regions.add(
+            ExtractedRegion(
+              id: 'person_neck',
+              kind: 'neck',
+              loops: neckLoops,
+              pixelArea: _countVal(cleanSem, 4),
+              meanRgb: const [240, 204, 178],
+            ),
+          );
+        }
+      }
+
+      final tuckedHair = _tuckBinaryUnder(
+        cleanSem,
+        1,
+        width,
+        height,
+        const {2},
+        radius: 2,
+      );
+      final hairLoops = traceMask(tuckedHair, 1, minHoleArea: 64.0);
       if (hairLoops.isNotEmpty) {
         regions.add(
           ExtractedRegion(
@@ -925,9 +995,9 @@ class NdarrayPhotoColoringEngine {
         );
       }
 
-      regions.addAll(outfitRegions);
-
-      final faceLoops = traceSem(2);
+      // Face is already watertight (zero interior holes), so all returned
+      // loops are clean solid outer boundaries!
+      final faceLoops = traceMask(cleanSem, 2, minHoleArea: 36.0);
       if (faceLoops.isNotEmpty) {
         regions.add(
           ExtractedRegion(
@@ -1106,6 +1176,509 @@ class NdarrayPhotoColoringEngine {
       if (list[i] == target) c++;
     }
     return c;
+  }
+
+  /// Separable square dilation of a binary `[0, 1]` mask by [radius].
+  Uint8List _dilateBinary(Uint8List src, int w, int h, int radius) {
+    if (radius <= 0) return Uint8List.fromList(src);
+    final tmp = Uint8List(w * h);
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      var run = 0;
+      for (var x = 0; x < math.min(w, radius); x++) {
+        if (src[row + x] != 0) run++;
+      }
+      for (var x = 0; x < w; x++) {
+        if (x + radius < w && src[row + x + radius] != 0) run++;
+        if (x - radius - 1 >= 0 && src[row + x - radius - 1] != 0) run--;
+        if (run > 0) tmp[row + x] = 1;
+      }
+    }
+    final out = Uint8List(w * h);
+    for (var x = 0; x < w; x++) {
+      var run = 0;
+      for (var y = 0; y < math.min(h, radius); y++) {
+        if (tmp[y * w + x] != 0) run++;
+      }
+      for (var y = 0; y < h; y++) {
+        if (y + radius < h && tmp[(y + radius) * w + x] != 0) run++;
+        if (y - radius - 1 >= 0 && tmp[(y - radius - 1) * w + x] != 0) run--;
+        if (run > 0) out[y * w + x] = 1;
+      }
+    }
+    return out;
+  }
+
+  /// Separable square erosion of a binary `[0, 1]` mask by [radius].
+  Uint8List _erodeBinary(Uint8List src, int w, int h, int radius) {
+    if (radius <= 0) return Uint8List.fromList(src);
+    final tmp = Uint8List(w * h);
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      var zeros = 0;
+      for (var x = 0; x < math.min(w, radius); x++) {
+        if (src[row + x] == 0) zeros++;
+      }
+      for (var x = 0; x < w; x++) {
+        if (x + radius < w && src[row + x + radius] == 0) zeros++;
+        if (x - radius - 1 >= 0 && src[row + x - radius - 1] == 0) zeros--;
+        if (zeros == 0) tmp[row + x] = 1;
+      }
+    }
+    final out = Uint8List(w * h);
+    for (var x = 0; x < w; x++) {
+      var zeros = 0;
+      for (var y = 0; y < math.min(h, radius); y++) {
+        if (tmp[y * w + x] == 0) zeros++;
+      }
+      for (var y = 0; y < h; y++) {
+        if (y + radius < h && tmp[(y + radius) * w + x] == 0) zeros++;
+        if (y - radius - 1 >= 0 && tmp[(y - radius - 1) * w + x] == 0) zeros--;
+        if (zeros == 0) out[y * w + x] = 1;
+      }
+    }
+    return out;
+  }
+
+  /// Flood-fills from the image border over `mask == 0` and fills any enclosed
+  /// interior hole whose area is `<= maxHoleArea` (set `maxHoleArea = n` to
+  /// make the shape 100% watertight!).
+  void _fillBinaryHoles(Uint8List mask, int w, int h, {required int maxHoleArea}) {
+    final n = w * h;
+    final visited = Uint8List(n);
+    final queue = Int32List(n);
+    var qh = 0;
+    var qt = 0;
+
+    void tryPushBorder(int idx) {
+      if (mask[idx] == 0 && visited[idx] == 0) {
+        visited[idx] = 1;
+        queue[qt++] = idx;
+      }
+    }
+
+    for (var x = 0; x < w; x++) {
+      tryPushBorder(x);
+      tryPushBorder((h - 1) * w + x);
+    }
+    for (var y = 1; y < h - 1; y++) {
+      tryPushBorder(y * w);
+      tryPushBorder(y * w + w - 1);
+    }
+
+    while (qh < qt) {
+      final idx = queue[qh++];
+      final x = idx % w;
+      final y = idx ~/ w;
+      if (x > 0 && mask[idx - 1] == 0 && visited[idx - 1] == 0) {
+        visited[idx - 1] = 1;
+        queue[qt++] = idx - 1;
+      }
+      if (x + 1 < w && mask[idx + 1] == 0 && visited[idx + 1] == 0) {
+        visited[idx + 1] = 1;
+        queue[qt++] = idx + 1;
+      }
+      if (y > 0 && mask[idx - w] == 0 && visited[idx - w] == 0) {
+        visited[idx - w] = 1;
+        queue[qt++] = idx - w;
+      }
+      if (y + 1 < h && mask[idx + w] == 0 && visited[idx + w] == 0) {
+        visited[idx + w] = 1;
+        queue[qt++] = idx + w;
+      }
+    }
+
+    if (maxHoleArea >= n) {
+      for (var i = 0; i < n; i++) {
+        if (mask[i] == 0 && visited[i] == 0) mask[i] = 1;
+      }
+      return;
+    }
+
+    // Selective hole-fill by connected hole component size
+    for (var start = 0; start < n; start++) {
+      if (mask[start] != 0 || visited[start] != 0) continue;
+      qh = 0;
+      qt = 0;
+      visited[start] = 1;
+      queue[qt++] = start;
+      while (qh < qt) {
+        final idx = queue[qh++];
+        final x = idx % w;
+        final y = idx ~/ w;
+        if (x > 0 && mask[idx - 1] == 0 && visited[idx - 1] == 0) {
+          visited[idx - 1] = 1;
+          queue[qt++] = idx - 1;
+        }
+        if (x + 1 < w && mask[idx + 1] == 0 && visited[idx + 1] == 0) {
+          visited[idx + 1] = 1;
+          queue[qt++] = idx + 1;
+        }
+        if (y > 0 && mask[idx - w] == 0 && visited[idx - w] == 0) {
+          visited[idx - w] = 1;
+          queue[qt++] = idx - w;
+        }
+        if (y + 1 < h && mask[idx + w] == 0 && visited[idx + w] == 0) {
+          visited[idx + w] = 1;
+          queue[qt++] = idx + w;
+        }
+      }
+      if (qt <= maxHoleArea) {
+        for (var k = 0; k < qt; k++) {
+          mask[queue[k]] = 1;
+        }
+      }
+    }
+  }
+
+  /// Makes face (class 2) cleanly connected and watertight for flood fill:
+  /// morphological closing bridges narrow glasses/wisp/shadow gaps, hole-fill
+  /// eliminates punched-out eyes/mouth/nostrils, and tiny stray face speckles
+  /// are absorbed into their dominant neighbor.
+  void _enforceConnectedFace(Int32List sem, int w, int h) {
+    final n = w * h;
+    final face = Uint8List(n);
+    var count = 0;
+    for (var i = 0; i < n; i++) {
+      if (sem[i] == 2) {
+        face[i] = 1;
+        count++;
+      }
+    }
+    if (count < 24) return;
+
+    final closeR = (3 * w / 360.0).round().clamp(1, 5);
+    final closed = _erodeBinary(_dilateBinary(face, w, h, closeR), w, h, closeR);
+    _fillBinaryHoles(closed, w, h, maxHoleArea: n);
+
+    // Connected-component analysis on closed face mask
+    final comp = Int32List(n)..fillRange(0, n, -1);
+    final queue = Int32List(n);
+    final compSizes = <int>[];
+    var bestComp = -1;
+    var bestSize = 0;
+    var nextId = 0;
+
+    for (var start = 0; start < n; start++) {
+      if (closed[start] == 0 || comp[start] != -1) continue;
+      final id = nextId++;
+      var qh = 0;
+      var qt = 0;
+      comp[start] = id;
+      queue[qt++] = start;
+      while (qh < qt) {
+        final idx = queue[qh++];
+        final x = idx % w;
+        final y = idx ~/ w;
+        if (x > 0 && closed[idx - 1] != 0 && comp[idx - 1] == -1) {
+          comp[idx - 1] = id;
+          queue[qt++] = idx - 1;
+        }
+        if (x + 1 < w && closed[idx + 1] != 0 && comp[idx + 1] == -1) {
+          comp[idx + 1] = id;
+          queue[qt++] = idx + 1;
+        }
+        if (y > 0 && closed[idx - w] != 0 && comp[idx - w] == -1) {
+          comp[idx - w] = id;
+          queue[qt++] = idx - w;
+        }
+        if (y + 1 < h && closed[idx + w] != 0 && comp[idx + w] == -1) {
+          comp[idx + w] = id;
+          queue[qt++] = idx + w;
+        }
+      }
+      compSizes.add(qt);
+      if (qt > bestSize) {
+        bestSize = qt;
+        bestComp = id;
+      }
+    }
+
+    if (bestComp == -1) return;
+    final minKeep = math.max(40, (bestSize * 0.10).round());
+
+    for (var i = 0; i < n; i++) {
+      final c = comp[i];
+      if (c != -1 && (c == bestComp || compSizes[c] >= minKeep)) {
+        sem[i] = 2;
+      } else if (sem[i] == 2) {
+        // Reassign discarded stray face speckle to dominant neighbor
+        sem[i] = _dominantOtherNeighbor(sem, w, h, i, exclude: 2);
+      }
+    }
+  }
+
+  /// Cleans hair (class 1) connectedness without overwriting face (class 2).
+  void _enforceConnectedHair(Int32List sem, int w, int h) {
+    final n = w * h;
+    final hair = Uint8List(n);
+    var count = 0;
+    for (var i = 0; i < n; i++) {
+      if (sem[i] == 1) {
+        hair[i] = 1;
+        count++;
+      }
+    }
+    if (count < 24) return;
+
+    final closeR = (2 * w / 360.0).round().clamp(1, 3);
+    final closed = _erodeBinary(_dilateBinary(hair, w, h, closeR), w, h, closeR);
+    _fillBinaryHoles(closed, w, h, maxHoleArea: (n * 0.015).round().clamp(30, 2200));
+
+    // Never overwrite face pixels
+    for (var i = 0; i < n; i++) {
+      if (sem[i] == 2) closed[i] = 0;
+    }
+
+    // Drop tiny disconnected hair noise speckles (< 0.12% of image)
+    final comp = Int32List(n)..fillRange(0, n, -1);
+    final queue = Int32List(n);
+    final minHairArea = (n * 0.0012).round().clamp(24, 180);
+    final compSizes = <int>[];
+    var nextId = 0;
+
+    for (var start = 0; start < n; start++) {
+      if (closed[start] == 0 || comp[start] != -1) continue;
+      final id = nextId++;
+      var qh = 0;
+      var qt = 0;
+      comp[start] = id;
+      queue[qt++] = start;
+      while (qh < qt) {
+        final idx = queue[qh++];
+        final x = idx % w;
+        final y = idx ~/ w;
+        if (x > 0 && closed[idx - 1] != 0 && comp[idx - 1] == -1) {
+          comp[idx - 1] = id;
+          queue[qt++] = idx - 1;
+        }
+        if (x + 1 < w && closed[idx + 1] != 0 && comp[idx + 1] == -1) {
+          comp[idx + 1] = id;
+          queue[qt++] = idx + 1;
+        }
+        if (y > 0 && closed[idx - w] != 0 && comp[idx - w] == -1) {
+          comp[idx - w] = id;
+          queue[qt++] = idx - w;
+        }
+        if (y + 1 < h && closed[idx + w] != 0 && comp[idx + w] == -1) {
+          comp[idx + w] = id;
+          queue[qt++] = idx + w;
+        }
+      }
+      compSizes.add(qt);
+    }
+
+    for (var i = 0; i < n; i++) {
+      final c = comp[i];
+      if (c != -1 && compSizes[c] >= minHairArea) {
+        if (sem[i] != 2) sem[i] = 1;
+      } else if (sem[i] == 1) {
+        sem[i] = _dominantOtherNeighbor(sem, w, h, i, exclude: 1);
+      }
+    }
+  }
+
+  /// Isolates a compact, cleanly connected neck region (class 4) directly below
+  /// the chin when MediaPipe's `2=body-skin` neatly identifies the neck without
+  /// bleeding into clothing.
+  bool _extractCleanNeck(
+    Int32List sem,
+    Uint8List rawBodySkin,
+    int w,
+    int h,
+  ) {
+    final n = w * h;
+    var fMinX = w;
+    var fMaxX = -1;
+    var fMinY = h;
+    var fMaxY = -1;
+    var faceArea = 0;
+    for (var y = 0; y < h; y++) {
+      final row = y * w;
+      for (var x = 0; x < w; x++) {
+        if (sem[row + x] == 2) {
+          faceArea++;
+          if (x < fMinX) fMinX = x;
+          if (x > fMaxX) fMaxX = x;
+          if (y < fMinY) fMinY = y;
+          if (y > fMaxY) fMaxY = y;
+        }
+      }
+    }
+    if (faceArea < 80 || fMaxX <= fMinX || fMaxY <= fMinY) return false;
+
+    final faceW = fMaxX - fMinX + 1;
+    final faceH = fMaxY - fMinY + 1;
+    final neckTop = fMinY + (faceH * 0.65).round();
+    final neckBot = math.min(h - 1, fMaxY + (faceH * 0.52).round());
+    final neckMinX = math.max(0, fMinX - (faceW * 0.18).round());
+    final neckMaxX = math.min(w - 1, fMaxX + (faceW * 0.18).round());
+
+    final cand = Uint8List(n);
+    for (var y = neckTop; y <= neckBot; y++) {
+      final row = y * w;
+      for (var x = neckMinX; x <= neckMaxX; x++) {
+        final idx = row + x;
+        if (sem[idx] == 3 && rawBodySkin[idx] != 0) {
+          cand[idx] = 1;
+        }
+      }
+    }
+
+    // BFS from candidate pixels directly touching face (sem == 2)
+    final neckMask = Uint8List(n);
+    final queue = Int32List(n);
+    var qh = 0;
+    var qt = 0;
+
+    for (var y = neckTop; y <= neckBot; y++) {
+      final row = y * w;
+      for (var x = neckMinX; x <= neckMaxX; x++) {
+        final idx = row + x;
+        if (cand[idx] == 0) continue;
+        final touchesFace = (y > 0 && sem[idx - w] == 2) ||
+            (y + 1 < h && sem[idx + w] == 2) ||
+            (x > 0 && sem[idx - 1] == 2) ||
+            (x + 1 < w && sem[idx + 1] == 2);
+        if (touchesFace && neckMask[idx] == 0) {
+          neckMask[idx] = 1;
+          queue[qt++] = idx;
+        }
+      }
+    }
+
+    while (qh < qt) {
+      final idx = queue[qh++];
+      final x = idx % w;
+      final y = idx ~/ w;
+      if (x > neckMinX && cand[idx - 1] != 0 && neckMask[idx - 1] == 0) {
+        neckMask[idx - 1] = 1;
+        queue[qt++] = idx - 1;
+      }
+      if (x < neckMaxX && cand[idx + 1] != 0 && neckMask[idx + 1] == 0) {
+        neckMask[idx + 1] = 1;
+        queue[qt++] = idx + 1;
+      }
+      if (y > neckTop && cand[idx - w] != 0 && neckMask[idx - w] == 0) {
+        neckMask[idx - w] = 1;
+        queue[qt++] = idx - w;
+      }
+      if (y < neckBot && cand[idx + w] != 0 && neckMask[idx + w] == 0) {
+        neckMask[idx + w] = 1;
+        queue[qt++] = idx + w;
+      }
+    }
+
+    final minNeckArea = math.max(48, (faceArea * 0.04).round());
+    final maxNeckArea = (faceArea * 0.65).round();
+    if (qt < minNeckArea || qt > maxNeckArea) return false;
+
+    final closeR = (2 * w / 360.0).round().clamp(1, 3);
+    final closed = _erodeBinary(_dilateBinary(neckMask, w, h, closeR), w, h, closeR);
+    _fillBinaryHoles(closed, w, h, maxHoleArea: n);
+
+    var placed = 0;
+    for (var i = 0; i < n; i++) {
+      if (closed[i] != 0 && sem[i] == 3) {
+        sem[i] = 4;
+        placed++;
+      }
+    }
+    return placed >= minNeckArea;
+  }
+
+  int _dominantOtherNeighbor(
+    Int32List sem,
+    int w,
+    int h,
+    int idx, {
+    required int exclude,
+  }) {
+    final x = idx % w;
+    final y = idx ~/ w;
+    final counts = <int, int>{};
+    var best = 0;
+    var bestC = 0;
+    for (var dy = -2; dy <= 2; dy++) {
+      final ny = y + dy;
+      if (ny < 0 || ny >= h) continue;
+      final row = ny * w;
+      for (var dx = -2; dx <= 2; dx++) {
+        final nx = x + dx;
+        if (nx < 0 || nx >= w) continue;
+        final v = sem[row + nx];
+        if (v == exclude) continue;
+        final c = (counts[v] ?? 0) + 1;
+        counts[v] = c;
+        if (c > bestC) {
+          bestC = c;
+          best = v;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Expands a single semantic class (`sem == target`) by [radius] pixels ONLY
+  /// into pixels belonging to [underClasses] (regions painted ABOVE it) so
+  /// Bézier smoothing never opens white hairline/chin/collar seams!
+  Int32List _tuckBinaryUnder(
+    Int32List sem,
+    int target,
+    int w,
+    int h,
+    Set<int> underClasses, {
+    required int radius,
+  }) {
+    final n = w * h;
+    final bin = Uint8List(n);
+    for (var i = 0; i < n; i++) {
+      if (sem[i] == target) bin[i] = 1;
+    }
+    final dil = _dilateBinary(bin, w, h, radius);
+    final out = Int32List(n);
+    for (var i = 0; i < n; i++) {
+      if (bin[i] != 0 || (dil[i] != 0 && underClasses.contains(sem[i]))) {
+        out[i] = 1;
+      }
+    }
+    return out;
+  }
+
+  /// Expands multi-label [compGrid] (`>= 0`) by [radius] pixels ONLY into
+  /// pixels belonging to [underClasses] in [sem].
+  Int32List _tuckGridUnder(
+    Int32List compGrid,
+    Int32List sem,
+    int w,
+    int h,
+    Set<int> underClasses, {
+    required int radius,
+  }) {
+    var cur = Int32List.fromList(compGrid);
+    for (var step = 0; step < radius; step++) {
+      final nxt = Int32List.fromList(cur);
+      for (var y = 0; y < h; y++) {
+        final row = y * w;
+        for (var x = 0; x < w; x++) {
+          final idx = row + x;
+          if (cur[idx] >= 0 || !underClasses.contains(sem[idx])) continue;
+          int picked = -1;
+          if (y + 1 < h && cur[idx + w] >= 0) {
+            picked = cur[idx + w];
+          } else if (x > 0 && cur[idx - 1] >= 0) {
+            picked = cur[idx - 1];
+          } else if (x + 1 < w && cur[idx + 1] >= 0) {
+            picked = cur[idx + 1];
+          } else if (y > 0 && cur[idx - w] >= 0) {
+            picked = cur[idx - w];
+          }
+          if (picked >= 0) nxt[idx] = picked;
+        }
+      }
+      cur = nxt;
+    }
+    return cur;
   }
 
   static final List<double> _sobelX = [

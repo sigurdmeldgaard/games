@@ -102,6 +102,79 @@ async function decodeImageSource(file) {
   }
 }
 
+const FACE_OVAL_INDICES = [
+  10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+  397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+  172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+];
+
+const BROW_INDICES = [70, 63, 105, 66, 107, 336, 296, 334, 293, 300];
+
+// Reinforces the 6-class semanticMask inside MediaPipe's exact 36-point
+// FaceLandmarker oval so dark eyes, glasses, open mouths, or shadows never
+// punch holes or disconnect the face region, while preserving forehead bangs
+// and side hair curtains.
+function reinforceFaceOvalInMask(semanticMask, lm, w, h) {
+  if (!semanticMask || !lm || lm.length < 468) return;
+  const ovalCanvas = document.createElement('canvas');
+  ovalCanvas.width = w;
+  ovalCanvas.height = h;
+  const ctx = ovalCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return;
+
+  let minX = w;
+  let maxX = 0;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  let started = false;
+  for (const idx of FACE_OVAL_INDICES) {
+    const p = lm[idx];
+    if (!p) continue;
+    const px = p.x * w;
+    const py = p.y * h;
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (!started) {
+      ctx.moveTo(px, py);
+      started = true;
+    } else {
+      ctx.lineTo(px, py);
+    }
+  }
+  if (!started) return;
+  ctx.closePath();
+  ctx.fill();
+
+  let browY = h;
+  for (const idx of BROW_INDICES) {
+    const p = lm[idx];
+    if (p) {
+      const py = p.y * h;
+      if (py < browY) browY = py;
+    }
+  }
+  const faceW = Math.max(1, maxX - minX);
+  const innerMinX = minX + faceW * 0.14;
+  const innerMaxX = maxX - faceW * 0.14;
+
+  const ovalData = ctx.getImageData(0, 0, w, h).data;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const idx = row + x;
+      if (ovalData[idx * 4 + 3] < 128) continue;
+      const cur = semanticMask[idx];
+      if (cur !== 1) {
+        semanticMask[idx] = 3;
+      } else if (y > browY + 2 && x >= innerMinX && x <= innerMaxX) {
+        // Interior eye/glasses/brow area below the brow line stays face-skin
+        // so dark frames or eyebrows never split the face for flood fill.
+        semanticMask[idx] = 3;
+      }
+    }
+  }
+}
+
 function round4(v) {
   return Math.round(v * 10000) / 10000;
 }
@@ -361,7 +434,11 @@ export async function analyzePhotoFile(file, targetSize = 360) {
         try {
           const fres = faceLandmarker.detect(outCanvas);
           if (fres.faceLandmarks && fres.faceLandmarks.length > 0) {
-            faceData = extractCompactFace(fres.faceLandmarks[0]);
+            const lm = fres.faceLandmarks[0];
+            faceData = extractCompactFace(lm);
+            if (semanticMask) {
+              reinforceFaceOvalInMask(semanticMask, lm, targetSize, targetSize);
+            }
           }
         } catch (err) {
           console.warn('[mediapipe_helper] FaceLandmarker failed:', err);

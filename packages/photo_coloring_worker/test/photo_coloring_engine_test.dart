@@ -239,6 +239,56 @@ void main() {
     }
   });
 
+  test('processSemanticPersonRgba heals face holes/glasses cracks and extracts clean neck', () {
+    const size = 144;
+    final rgba = _syntheticPortraitRgba(size, size);
+    final mask = Uint8List(size * size);
+    for (var y = 0; y < size; y++) {
+      final ny = y / size;
+      for (var x = 0; x < size; x++) {
+        final nx = x / size;
+        var cls = 0;
+        if (ny > 0.56 && (nx - 0.5).abs() < (ny - 0.44) * 0.65) cls = 4; // clothes
+        if (_hypot((nx - 0.5) / 0.22, (ny - 0.34) / 0.22) < 1.0) cls = 1; // hair
+        // Compact body-skin neck touching chin
+        if (ny >= 0.47 && ny <= 0.57 && (nx - 0.5).abs() < 0.055) cls = 2;
+        if (_hypot((nx - 0.5) / 0.14, (ny - 0.34) / 0.16) < 1.0) cls = 3; // face
+
+        // Punch realistic eye/mouth holes + a narrow glasses bridge crack inside face!
+        if (_hypot(nx - 0.45, ny - 0.32) < 0.024) cls = 0;
+        if (_hypot(nx - 0.55, ny - 0.32) < 0.024) cls = 5;
+        if ((ny - 0.32).abs() < 0.01 && (nx - 0.5).abs() < 0.13) cls = 5;
+        if (_hypot(nx - 0.50, ny - 0.40) < 0.022) cls = 0;
+
+        // Add a stray tiny face noise speckle far in the corner
+        if (x >= 4 && x <= 7 && y >= 4 && y <= 7) cls = 3;
+
+        mask[y * size + x] = cls;
+      }
+    }
+
+    final result = engine.processSemanticPersonRgba(
+      rgba,
+      mask,
+      size,
+      size,
+      detail: 0.45,
+      includeInnerLines: true,
+    );
+
+    final face = result.regions.firstWhere((r) => r.kind == 'face');
+    // Watertight single connected face: exactly 1 outer loop, zero holes/speckles!
+    expect(face.loops.length, 1);
+
+    // Compact neck extracted cleanly and painted BEFORE hair & face!
+    final neckIdx = result.regions.indexWhere((r) => r.kind == 'neck');
+    final hairIdx = result.regions.indexWhere((r) => r.kind == 'hair');
+    final faceIdx = result.regions.indexWhere((r) => r.kind == 'face');
+    expect(neckIdx, greaterThanOrEqualTo(0));
+    expect(neckIdx, lessThan(hairIdx));
+    expect(hairIdx, lessThan(faceIdx));
+  });
+
   test('handles solid-color image gracefully without crashing', () {
     const size = 64;
     final rgba = Uint8List(size * size * 4);

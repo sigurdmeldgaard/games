@@ -632,15 +632,16 @@ class CustomPhotoTemplateSpec {
         }
       }
 
-      // 3. Semantic person regions (hair -> outfit parts -> face) with clean
+      // 3. Semantic person regions (outfit -> neck -> hair -> face) with clean
       //    evenOdd Bézier loops and crisp storybook outlines.
       for (final poly in regions) {
         final loops = poly.effectiveLoops;
         if (loops.isEmpty) continue;
         final strokeW = switch (poly.kind) {
-          'hair' => 2.55,
+          'hair' => 2.50,
           'face' => 2.35,
-          _ => 2.25,
+          'neck' => 2.25,
+          _ => 2.20,
         };
         outRegions.add(
           ColoringRegion(
@@ -1931,22 +1932,13 @@ void _appendStorybookFace(
     );
   }
 
-  // 4. Sparkling storybook eyes: white sclera -> dark iris -> 2 white catchlights
-  //    -> crisp eye contour + dainty outer lash!
-  void addEye(List<double> eyeLoop, (double, double)? irisPt, {required bool isRight}) {
-    if (eyeLoop.length < 6) return;
-
-    // White sclera backing so painting skin never fills the eye white
-    details.add(
-      ColoringDetailLine(
-        pathBuilder: _smoothMultiLoopPolygonBuilder([eyeLoop]),
-        filled: true,
-        color: Colors.white,
-        behindOverlay: true,
-      ),
-    );
-
-    // Compute eye bbox to size the iris proportionally
+  // 4. Sparkling storybook eyes: colorable linked irises (`person_eyes`),
+  //    white sclera ring (evenOdd window around iris so face skin never tints
+  //    eye whites and eye color shines cleanly through!), dark pupil, 2 white
+  //    sparkle catchlights, crisp eye contour, and dainty outer lash!
+  ({double cx, double cy, double r, double eyeW, double eyeH, double minX, double maxX, double minY, double maxY})?
+      computeEyeGeom(List<double> eyeLoop, (double, double)? irisPt) {
+    if (eyeLoop.length < 6) return null;
     var minX = double.infinity;
     var maxX = -double.infinity;
     var minY = double.infinity;
@@ -1961,14 +1953,93 @@ void _appendStorybookFace(
     }
     final eyeW = (maxX - minX).clamp(0.012, 0.14);
     final eyeH = (maxY - minY).clamp(0.006, 0.08);
-    final icx = irisPt?.$1 ?? (minX + maxX) * 0.5;
-    final icy = irisPt?.$2 ?? (minY + maxY) * 0.5;
-    final irisR = math.min(eyeH * 0.54, eyeW * 0.24).clamp(0.004, 0.022);
+    // Keep iris strictly inside the eye opening so evenOdd sclera ring stays crisp!
+    final irisR = math.min(eyeH * 0.45, eyeW * 0.24).clamp(0.0025, 0.022);
+    final rawCx = irisPt?.$1 ?? (minX + maxX) * 0.5;
+    final rawCy = irisPt?.$2 ?? (minY + maxY) * 0.5;
+    final padX = math.min(irisR * 1.05, eyeW * 0.45);
+    final padY = math.min(irisR * 1.05, eyeH * 0.45);
+    final cx = rawCx.clamp(minX + padX, maxX - padX);
+    final cy = rawCy.clamp(minY + padY, maxY - padY);
+    return (
+      cx: cx,
+      cy: cy,
+      r: irisR,
+      eyeW: eyeW,
+      eyeH: eyeH,
+      minX: minX,
+      maxX: maxX,
+      minY: minY,
+      maxY: maxY,
+    );
+  }
 
-    // Dark expressive pupil/iris
+  final lEyeG = computeEyeGeom(face.lEye, face.lIris);
+  final rEyeG = computeEyeGeom(face.rEye, face.rIris);
+
+  // Single linked colorable `person_eyes` region so tapping EITHER iris colors
+  // BOTH eyes matching blue, green, brown, or magical violet in one tap!
+  if (lEyeG != null || rEyeG != null) {
+    regions.add(
+      ColoringRegion(
+        id: 'person_eyes',
+        pathBuilder: (Size s) {
+          final p = Path();
+          for (final g in [lEyeG, rEyeG]) {
+            if (g == null) continue;
+            p.addOval(
+              Rect.fromCircle(
+                center: Offset(g.cx * s.width, g.cy * s.height),
+                radius: g.r * s.shortestSide,
+              ),
+            );
+          }
+          return p;
+        },
+        strokeWidth: 1.4,
+      ),
+    );
+  }
+
+  void addEyeDetails(
+    List<double> eyeLoop,
+    ({double cx, double cy, double r, double eyeW, double eyeH, double minX, double maxX, double minY, double maxY})? g, {
+    required bool isRight,
+  }) {
+    if (g == null) return;
+
+    // White sclera with iris punched out via evenOdd so painting skin never
+    // tints eye whites AND painting `person_eyes` shows cleanly through!
     details.add(
       ColoringDetailLine(
-        pathBuilder: ShapeBuilders.circle(icx, icy, irisR),
+        pathBuilder: (Size s) {
+          final sclera = _smoothMultiLoopPolygonBuilder([eyeLoop])(s)
+            ..fillType = PathFillType.evenOdd
+            ..addOval(
+              Rect.fromCircle(
+                center: Offset(g.cx * s.width, g.cy * s.height),
+                radius: g.r * s.shortestSide,
+              ),
+            );
+          return sclera;
+        },
+        filled: true,
+        color: Colors.white,
+        behindOverlay: true,
+      ),
+    );
+
+    // Iris outline + crisp dark pupil center
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: ShapeBuilders.circle(g.cx, g.cy, g.r),
+        strokeWidth: 1.35,
+        behindOverlay: true,
+      ),
+    );
+    details.add(
+      ColoringDetailLine(
+        pathBuilder: ShapeBuilders.circle(g.cx, g.cy, g.r * 0.48),
         filled: true,
         color: const Color(0xFF2B2D42),
         behindOverlay: true,
@@ -1978,9 +2049,9 @@ void _appendStorybookFace(
     details.add(
       ColoringDetailLine(
         pathBuilder: ShapeBuilders.circle(
-          icx - irisR * 0.34,
-          icy - irisR * 0.34,
-          irisR * 0.34,
+          g.cx - g.r * 0.34,
+          g.cy - g.r * 0.34,
+          g.r * 0.32,
         ),
         filled: true,
         color: Colors.white,
@@ -1990,9 +2061,9 @@ void _appendStorybookFace(
     details.add(
       ColoringDetailLine(
         pathBuilder: ShapeBuilders.circle(
-          icx + irisR * 0.32,
-          icy + irisR * 0.30,
-          irisR * 0.17,
+          g.cx + g.r * 0.30,
+          g.cy + g.r * 0.28,
+          g.r * 0.16,
         ),
         filled: true,
         color: Colors.white,
@@ -2010,14 +2081,14 @@ void _appendStorybookFace(
     );
 
     // Subtle dainty outer corner lash flick
-    final outerX = isRight ? maxX : minX;
-    final outerY = (minY + maxY) * 0.45;
+    final outerX = isRight ? g.maxX : g.minX;
+    final outerY = (g.minY + g.maxY) * 0.45;
     final dir = isRight ? 1.0 : -1.0;
     details.add(
       ColoringDetailLine(
         pathBuilder: ShapeBuilders.linePath([
           (outerX, outerY),
-          (outerX + dir * eyeW * 0.18, outerY - eyeH * 0.28),
+          (outerX + dir * g.eyeW * 0.18, outerY - g.eyeH * 0.28),
         ]),
         strokeWidth: 1.65,
         behindOverlay: true,
@@ -2025,8 +2096,8 @@ void _appendStorybookFace(
     );
   }
 
-  addEye(face.lEye, face.lIris, isRight: false);
-  addEye(face.rEye, face.rIris, isRight: true);
+  addEyeDetails(face.lEye, lEyeG, isRight: false);
+  addEyeDetails(face.rEye, rEyeG, isRight: true);
 
   // 5. Dainty curved storybook nose (gentle upturned arc under noseTip)
   if (face.noseTip != null) {
